@@ -20,6 +20,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart_scanner.dart';
+
 late final String _skillDir;
 late final String _project;
 final _done = <String>[];
@@ -347,7 +349,7 @@ void _installStarter(String appName) {
 }
 
 void _copyTree(Directory from, Directory to, String appName) {
-  for (final entity in from.listSync(recursive: true)) {
+  for (final entity in listTree(from, recursive: true)) {
     if (entity is! File) continue;
     final rel = entity.path.substring(from.path.length + 1);
     final out = File('${to.path}/$rel')..parent.createSync(recursive: true);

@@ -9,6 +9,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart_scanner.dart';
+
 final _changes = <String>[];
 final _warnings = <String>[];
 late final bool _dryRun;
@@ -256,8 +258,7 @@ void _hardenGroovyGradle(File file) {
 void _secureScreens(String root) {
   final dir = Directory('$root/android/app/src/main/kotlin');
   if (!dir.existsSync()) return;
-  final activity = dir
-      .listSync(recursive: true)
+  final activity = listTree(dir, recursive: true)
       .whereType<File>()
       .where((f) => f.path.endsWith('MainActivity.kt'))
       .firstOrNull;

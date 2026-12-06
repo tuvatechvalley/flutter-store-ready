@@ -576,7 +576,7 @@ void _checkUserFacingErrors() {
   ]) {
     final d = Directory('$_root/$dir');
     if (!d.existsSync()) continue;
-    for (final f in d.listSync(recursive: true).whereType<File>()) {
+    for (final f in listTree(d, recursive: true).whereType<File>()) {
       if (!f.path.endsWith('.arb')) continue;
       final rel = f.path.substring(_root.length + 1).replaceAll(r'\', '/');
       final lines = f.readAsLinesSync();
@@ -1044,7 +1044,7 @@ void _checkDeletionIsDocumented() {
   };
   final assets = Directory('$_root/assets');
   if (assets.existsSync()) {
-    for (final f in assets.listSync(recursive: true).whereType<File>()) {
+    for (final f in listTree(assets, recursive: true).whereType<File>()) {
       final name = f.path.split(RegExp(r'[\\/]')).last;
       if (!RegExp(r'\.(md|txt|html?|json)$').hasMatch(name) ||
           !legalName.hasMatch(name) ||
@@ -1784,7 +1784,7 @@ void _checkNonFlutterApp() {
   ]) {
     final d = Directory('$_root/$dir');
     if (!d.existsSync()) continue;
-    for (final f in d.listSync(recursive: true).whereType<File>()) {
+    for (final f in listTree(d, recursive: true).whereType<File>()) {
       final rel = f.path.substring(_root.length + 1).replaceAll(r'\', '/');
       if (rel.contains('/node_modules/') ||
           rel.contains('/Pods/') ||

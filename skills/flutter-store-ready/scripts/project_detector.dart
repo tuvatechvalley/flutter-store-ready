@@ -146,7 +146,7 @@ final class ProjectProfile {
         '$androidAppDir/build.gradle',
       ],
       if (androidRoot != null) ...[
-        '${_join(androidRoot, 'gradle/libs.versions.toml')}',
+        _join(androidRoot, 'gradle/libs.versions.toml'),
       ],
     ]) {
       final f = File('$root/$rel');
@@ -159,6 +159,8 @@ final class ProjectProfile {
         _join(iosRoot, 'Podfile'),
         _join(iosRoot, 'Podfile.lock'),
       ],
+      // `?element` needs Dart 3.8; these scripts also run in older projects.
+      // ignore: use_null_aware_elements
       if (pbxRel != null) pbxRel,
     ]) {
       final f = File('$root/$rel');
@@ -211,8 +213,7 @@ final class ProjectProfile {
     for (final base in ['ios', '.']) {
       final dir = Directory(base == '.' ? root : '$root/$base');
       if (!dir.existsSync()) continue;
-      final xcodeprojs = dir
-          .listSync()
+      final xcodeprojs = listTree(dir)
           .whereType<Directory>()
           .where(
             (d) =>
@@ -236,16 +237,16 @@ final class ProjectProfile {
       if (_fileExists(root, directPlist)) {
         return (base, _join(base, projName), directPlist, pbxRel);
       }
-      final foundPlist = dir.listSync(recursive: true).whereType<File>().where((
-        f,
-      ) {
-        final r = _relPath(root, f.path);
-        return r.endsWith('/Info.plist') &&
-            !r.contains('/Pods/') &&
-            !r.contains('/build/') &&
-            !r.contains('Tests/') &&
-            !r.contains('.xcframework/');
-      }).firstOrNull;
+      final foundPlist = listTree(dir, recursive: true).whereType<File>().where(
+        (f) {
+          final r = _relPath(root, f.path);
+          return r.endsWith('/Info.plist') &&
+              !r.contains('/Pods/') &&
+              !r.contains('/build/') &&
+              !r.contains('Tests/') &&
+              !r.contains('.xcframework/');
+        },
+      ).firstOrNull;
       if (foundPlist != null) {
         final plistRel = _relPath(root, foundPlist.path);
         final appDir = plistRel.substring(0, plistRel.lastIndexOf('/'));

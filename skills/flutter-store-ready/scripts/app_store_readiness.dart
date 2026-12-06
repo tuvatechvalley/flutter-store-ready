@@ -494,7 +494,7 @@ File? _find1024Icon(String appDir) {
   if (standard.existsSync()) return standard;
   final dir = Directory('$_root/$appDir');
   if (!dir.existsSync()) return null;
-  for (final f in dir.listSync(recursive: true).whereType<File>()) {
+  for (final f in listTree(dir, recursive: true).whereType<File>()) {
     if (f.path.contains('AppIcon.appiconset') &&
         f.path.endsWith('.png') &&
         f.path.contains('1024')) {
@@ -980,8 +980,7 @@ void _checkNativeKeys() {
   final appDir = _profile.iosAppDir ?? 'ios/Runner';
   final dir = Directory('$_root/$appDir');
   if (!dir.existsSync()) return;
-  final native = dir
-      .listSync(recursive: true)
+  final native = listTree(dir, recursive: true)
       .whereType<File>()
       .where(
         (f) =>
@@ -1114,11 +1113,9 @@ void _checkBundle(String? ipaPath) {
   } else {
     final dir = Directory('$_root/build/ios/ipa');
     if (dir.existsSync()) {
-      ipa = dir
-          .listSync()
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.ipa'))
-          .firstOrNull;
+      ipa = listTree(
+        dir,
+      ).whereType<File>().where((f) => f.path.endsWith('.ipa')).firstOrNull;
     }
   }
   if (ipa == null || !ipa.existsSync()) {
@@ -1389,8 +1386,7 @@ bool _codeContains(String text) {
   for (final sub in ['src', 'app', _profile.iosAppDir ?? 'ios']) {
     final d = Directory('$_root/$sub');
     if (!d.existsSync()) continue;
-    final found = d
-        .listSync(recursive: true)
+    final found = listTree(d, recursive: true)
         .whereType<File>()
         .where(
           (f) =>
@@ -1408,8 +1404,7 @@ String _entitlements() {
   final appDir = _profile.iosAppDir ?? 'ios/Runner';
   final dir = Directory('$_root/$appDir');
   if (!dir.existsSync()) return '';
-  return dir
-      .listSync(recursive: true)
+  return listTree(dir, recursive: true)
       .whereType<File>()
       .where(
         (f) =>
