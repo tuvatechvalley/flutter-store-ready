@@ -146,7 +146,7 @@ final class ProjectProfile {
         '$androidAppDir/build.gradle',
       ],
       if (androidRoot != null) ...[
-        '${_join(androidRoot, 'gradle/libs.versions.toml')}',
+        _join(androidRoot, 'gradle/libs.versions.toml'),
       ],
     ]) {
       final f = File('$root/$rel');
@@ -159,6 +159,8 @@ final class ProjectProfile {
         _join(iosRoot, 'Podfile'),
         _join(iosRoot, 'Podfile.lock'),
       ],
+      // `?element` needs Dart 3.8; these scripts also run in older projects.
+      // ignore: use_null_aware_elements
       if (pbxRel != null) pbxRel,
     ]) {
       final f = File('$root/$rel');

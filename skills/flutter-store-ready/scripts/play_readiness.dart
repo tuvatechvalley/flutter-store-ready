@@ -969,6 +969,8 @@ Set<String> _declaredPermissions(String xml) => {
     r'<uses-permission(?:-sdk-23)?\b([^>]*)>',
   ).allMatches(xml))
     if (!RegExp(r'tools:node\s*=\s*"remove"').hasMatch(m.group(1)!))
+      // `?element` needs Dart 3.8; these scripts also run in older projects.
+      // ignore: use_null_aware_elements
       if (RegExp(r'android:name="([^"]+)"').firstMatch(m.group(1)!)?.group(1)
           case final name?)
         name,
