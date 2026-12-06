@@ -19,6 +19,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart_scanner.dart';
 import 'project_detector.dart';
 import 'store_policies.dart';
 
@@ -983,7 +984,7 @@ String? _mergedManifest() {
   ]) {
     final d = Directory('$_root/$dir');
     if (!d.existsSync()) continue;
-    for (final f in d.listSync(recursive: true).whereType<File>()) {
+    for (final f in listTree(d, recursive: true).whereType<File>()) {
       if (f.path.endsWith('AndroidManifest.xml')) return f.readAsStringSync();
     }
   }
@@ -1179,10 +1180,10 @@ Future<void> _checkBundle(String aabPath) async {
   final newer = [
     for (final dir in ['lib', 'src', appMain])
       if (Directory('$_root/$dir').existsSync())
-        ...Directory('$_root/$dir')
-            .listSync(recursive: true)
-            .whereType<File>()
-            .where((f) => f.lastModifiedSync().isAfter(built)),
+        ...listTree(
+          Directory('$_root/$dir'),
+          recursive: true,
+        ).whereType<File>().where((f) => f.lastModifiedSync().isAfter(built)),
     for (final manifestFile in ['pubspec.yaml', 'package.json', 'app.json'])
       if (File('$_root/$manifestFile').existsSync() &&
           File('$_root/$manifestFile').lastModifiedSync().isAfter(built))

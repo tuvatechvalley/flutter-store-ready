@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x the checks and their severities can still change between releases.
 
+## Unreleased
+
+### Fixes
+- Windows: directory listing no longer crashes on paths longer than ~248 characters (projects or the skill in deep folders such as OneDrive). The App Store audit used to stop with "could not run" and `install.dart --starter` crashed while copying the starter. All scripts now list folders through `listTree()` in `dart_scanner.dart`, which uses the `\\?\` extended-length prefix on Windows.
+- New regression check `deep-path` in `tests/run.dart` audits a fixture copied into a 230+ character folder.
+- README: how to clone on Windows when `git clone` reports "Filename too long".
+
 ## 0.2.0 — 2026-11-27
 
 ### Structural Dart & Workspace Scanner (`dart_scanner.dart`)

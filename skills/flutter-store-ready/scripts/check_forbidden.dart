@@ -190,7 +190,7 @@ void main(List<String> args) {
     for (final dir in ['src', 'app', 'ios', 'android/app/src/main']) {
       final root = Directory('$project/$dir');
       if (!root.existsSync()) continue;
-      for (final file in root.listSync(recursive: true).whereType<File>()) {
+      for (final file in listTree(root, recursive: true).whereType<File>()) {
         final rel = file.path
             .substring(project.length + 1)
             .replaceAll(r'\', '/');

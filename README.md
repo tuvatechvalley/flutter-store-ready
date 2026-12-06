@@ -60,6 +60,8 @@ Claude Code plugin marketplace: `/plugin marketplace add tuvatechvalley/flutter-
 
 Requirements: Dart / Flutter SDK for the automated scripts (pure `dart:io` & `dart:convert`, zero external packages — runs on Windows, macOS and Linux). `keytool` (any JDK / Android Studio's JBR) for keystore inspection.
 
+> **Windows: `git clone` fails with "Filename too long"?** The starter template has deep paths. Clone with long paths enabled: `git clone -c core.longpaths=true https://github.com/tuvatechvalley/flutter-store-ready`. The scripts themselves handle projects in deep folders (OneDrive, Desktop) without this setting.
+
 ## Use
 
 Open your agent in a mobile project and ask, for example:

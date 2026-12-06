@@ -21,6 +21,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../skills/flutter-store-ready/scripts/dart_scanner.dart' show listTree;
+
 Future<void> main(List<String> args) async {
   final root = File.fromUri(Platform.script).parent.parent.path;
   final scripts = '$root/skills/flutter-store-ready/scripts';
@@ -180,6 +182,17 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  if (args.isEmpty || args.contains('deep-path')) {
+    checks++;
+    final problem = await _deepPathAudit(scripts);
+    if (problem == null) {
+      print('PASS  deep-path');
+    } else {
+      failed++;
+      print('FAIL  deep-path\n      - $problem');
+    }
+  }
+
   print(
     '\n$checks checks, ${failed == 0 ? 'everything passes' : '$failed test(s) failed'}.',
   );
@@ -252,6 +265,72 @@ Future<String?> _installMergesWindowsPubspec(String scripts) async {
     return null;
   } finally {
     dir.deleteSync(recursive: true);
+  }
+}
+
+/// `app_store_readiness.dart` must not crash when the project lives in a
+/// Windows path longer than ~248 characters (`Directory.listSync` fails there).
+Future<String?> _deepPathAudit(String scripts) async {
+  final root = File.fromUri(Platform.script).parent.parent.path;
+  final base = Directory.systemTemp.createTempSync('fp_deep');
+  try {
+    var nested = Directory(base.path);
+    while (nested.path.length < 230) {
+      nested = Directory('${nested.path}/deep_path_segment_0123456789')
+        ..createSync(recursive: true);
+    }
+    final app = Directory('${nested.path}/app');
+    _copyDir(Directory('$root/tests/fixtures/platform-bad'), app);
+    final out = Directory('${base.path}/out');
+    final r = await Process.run(
+      Platform.resolvedExecutable,
+      [
+        '$scripts/app_store_readiness.dart',
+        app.path,
+        '--no-fail',
+        '--report',
+        '${out.path}/APP_STORE_READINESS.md',
+        '--json',
+        '${out.path}/findings.json',
+      ],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    if ('${r.stderr}'.contains('PathNotFoundException')) {
+      return 'app_store_readiness.dart hit PathNotFoundException:\n${r.stderr}';
+    }
+    if ('${r.stderr}'.contains('Unhandled exception')) {
+      return 'app_store_readiness.dart threw:\n${r.stderr}';
+    }
+    for (final file in [
+      File('${out.path}/APP_STORE_READINESS.md'),
+      File('${out.path}/findings.json'),
+    ]) {
+      if (file.existsSync() &&
+          file.readAsStringSync().toLowerCase().contains('could not run')) {
+        return '${file.path} says "could not run"';
+      }
+    }
+    return null;
+  } on Object catch (e) {
+    return 'deep-path audit failed: $e';
+  } finally {
+    try {
+      base.deleteSync(recursive: true);
+    } on Object {
+      // Long paths can also defeat recursive deletion; ignore cleanup errors.
+    }
+  }
+}
+
+/// Copies every file under [from] into [to]; the repository itself may sit in
+/// a deep folder, so the source is listed with [listTree] too.
+void _copyDir(Directory from, Directory to) {
+  for (final file in listTree(from, recursive: true).whereType<File>()) {
+    final rel = file.path.substring(from.path.length + 1);
+    File('${to.path}/$rel')
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(file.readAsBytesSync());
   }
 }
 

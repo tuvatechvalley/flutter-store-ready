@@ -14,6 +14,36 @@
 
 import 'dart:io';
 
+/// Lists [dir] without failing on Windows paths longer than ~248 characters.
+///
+/// Windows `Directory.listSync` throws `PathNotFoundException` for very long
+/// paths even though files there are readable. Listing through the extended
+/// `\\?\` prefix works, so results are mapped back to the caller's path form.
+/// Non-Windows keeps plain `listSync` behaviour.
+List<FileSystemEntity> listTree(Directory dir, {bool recursive = false}) {
+  if (!Platform.isWindows) {
+    return dir.listSync(recursive: recursive);
+  }
+  var abs = dir.absolute.path.replaceAll('/', '\\');
+  if (abs.endsWith('\\')) abs = abs.substring(0, abs.length - 1);
+  const longPrefix = '\\\\?\\';
+  const uncPrefix = '\\\\?\\UNC\\';
+  final String extended;
+  if (abs.startsWith(longPrefix)) {
+    extended = abs;
+  } else if (abs.startsWith('\\\\')) {
+    extended = uncPrefix + abs.substring(2);
+  } else {
+    extended = longPrefix + abs;
+  }
+  return Directory(extended).listSync(recursive: recursive).map((entity) {
+    final path = dir.path + entity.path.substring(extended.length);
+    if (entity is Directory) return Directory(path);
+    if (entity is Link) return Link(path);
+    return File(path);
+  }).toList();
+}
+
 final class CallArg {
   const CallArg({required this.name, required this.start, required this.end});
 
@@ -743,7 +773,7 @@ List<String> workspacePackageDirs(String root) {
   for (final container in ['packages', 'modules']) {
     final d = Directory('$root/$container');
     if (!d.existsSync()) continue;
-    for (final sub in d.listSync().whereType<Directory>()) {
+    for (final sub in listTree(d).whereType<Directory>()) {
       final name = sub.path.split(RegExp(r'[\\/]')).last;
       if (name.startsWith('.') ||
           name == 'third_party' ||
@@ -783,7 +813,7 @@ Map<String, String> collectWorkspaceDartFiles(String root, String subdir) {
     final relBase = prefix.isEmpty ? subdir : '$prefix/$subdir';
     final d = Directory('$root/$relBase');
     if (!d.existsSync()) continue;
-    for (final f in d.listSync(recursive: true).whereType<File>()) {
+    for (final f in listTree(d, recursive: true).whereType<File>()) {
       if (!f.path.endsWith('.dart')) continue;
       if (RegExp(r'\.(g|freezed|gr|mocks|config)\.dart$').hasMatch(f.path)) {
         continue;
