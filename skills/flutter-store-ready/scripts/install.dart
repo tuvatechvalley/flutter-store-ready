@@ -250,6 +250,16 @@ void _installTools() {
   ]) {
     File('$_skillDir/scripts/$name').copySync('${target.path}/$name');
   }
+  final checksSrc = Directory('$_skillDir/scripts/checks');
+  if (checksSrc.existsSync()) {
+    final checksTarget = Directory('${target.path}/checks')
+      ..createSync(recursive: true);
+    for (final f in listTree(checksSrc).whereType<File>()) {
+      if (!f.path.endsWith('.dart')) continue;
+      final base = f.path.split(RegExp(r'[\\/]')).last;
+      f.copySync('${checksTarget.path}/$base');
+    }
+  }
   _done.add(
     'tool/flutter_store_ready/ (verify, report, Play + App Store audits, checks, policies)',
   );

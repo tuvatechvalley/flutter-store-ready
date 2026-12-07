@@ -291,6 +291,16 @@ Future<String?> _installMergesWindowsPubspec(String scripts) async {
       'sarif_export.dart',
       'store_policies.dart',
       'store_policies.json',
+      'checks/project_errors.dart',
+      'checks/project_ui_security.dart',
+      'checks/project_store.dart',
+      'checks/project_config_health.dart',
+      'checks/play_signing_identity.dart',
+      'checks/play_manifest_permissions.dart',
+      'checks/play_artifacts_manual.dart',
+      'checks/ios_identity_build.dart',
+      'checks/ios_privacy_capabilities.dart',
+      'checks/ios_artifacts_manual.dart',
     ]) {
       if (!File('${dir.path}/tool/flutter_store_ready/$helper').existsSync()) {
         return 'tool/flutter_store_ready/$helper was not installed';
