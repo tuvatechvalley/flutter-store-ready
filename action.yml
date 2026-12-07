@@ -1,0 +1,202 @@
+name: "Flutter Store Ready Audit"
+description: "Zero-dependency Google Play, App Store, security, and Flutter store-readiness audit with SARIF 2.1.0 output."
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Path to the mobile app project root to audit."
+    required: false
+    default: "."
+  dart-version:
+    description: "Dart SDK version to install via dart-lang/setup-dart."
+    required: false
+    default: "stable"
+  out-dir:
+    description: "Directory where PROJECT_REPORT.md, findings.json, and results.sarif are written."
+    required: false
+    default: "build/reports/flutter-store-ready"
+  sarif:
+    description: "Set to 'true' to generate a SARIF 2.1.0 report for GitHub Code Scanning."
+    required: false
+    default: "true"
+  sarif-file:
+    description: "Optional custom output path for the SARIF file (defaults to <out-dir>/results.sarif)."
+    required: false
+    default: ""
+  upload-sarif:
+    description: "Set to 'true' to upload the generated SARIF file with github/codeql-action/upload-sarif (requires security-events: write)."
+    required: false
+    default: "false"
+  fail-on:
+    description: "Minimum severity level that fails the step: 'blocking' (default), 'warning', or 'none'."
+    required: false
+    default: "blocking"
+  skip-gates:
+    description: "Set to 'true' to skip flutter format/analyze/test gates (recommended unless Flutter is already installed)."
+    required: false
+    default: "true"
+  skip-play:
+    description: "Set to 'true' to skip the Google Play audit."
+    required: false
+    default: "false"
+  skip-ios:
+    description: "Set to 'true' to skip the App Store (iOS) audit."
+    required: false
+    default: "false"
+  ci:
+    description: "Set to 'true' to pass --ci (missing signing keys and config/prod.json warn instead of blocking)."
+    required: false
+    default: "true"
+  last-version-code:
+    description: "Optional last shipped Android versionCode to verify a bump."
+    required: false
+    default: ""
+  last-build-number:
+    description: "Optional last shipped iOS build number to verify a bump."
+    required: false
+    default: ""
+  today:
+    description: "Optional YYYY-MM-DD reference date override for store policy deadline checks."
+    required: false
+    default: ""
+
+outputs:
+  verdict:
+    description: "Audit verdict (ready, almost_ready, or not_ready)."
+    value: ${{ steps.audit.outputs.verdict }}
+  blocking-count:
+    description: "Number of blocking (fail) findings."
+    value: ${{ steps.audit.outputs.blocking-count }}
+  warning-count:
+    description: "Number of warning (warn) findings."
+    value: ${{ steps.audit.outputs.warning-count }}
+  manual-count:
+    description: "Number of manual store-task findings."
+    value: ${{ steps.audit.outputs.manual-count }}
+  sarif-file:
+    description: "Path to the generated SARIF file (empty when sarif is false)."
+    value: ${{ steps.audit.outputs.sarif-file }}
+  report-file:
+    description: "Path to the generated PROJECT_REPORT.md file."
+    value: ${{ steps.audit.outputs.report-file }}
+  findings-file:
+    description: "Path to the generated findings.json file."
+    value: ${{ steps.audit.outputs.findings-file }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Dart
+      uses: dart-lang/setup-dart@v1
+      with:
+        sdk: ${{ inputs.dart-version }}
+
+    - name: Run flutter-store-ready audit
+      id: audit
+      shell: bash
+      env:
+        FSR_PROJECT_PATH: ${{ inputs.path }}
+        FSR_OUT_DIR: ${{ inputs.out-dir }}
+        FSR_SARIF: ${{ inputs.sarif }}
+        FSR_SARIF_FILE: ${{ inputs.sarif-file }}
+        FSR_SKIP_GATES: ${{ inputs.skip-gates }}
+        FSR_SKIP_PLAY: ${{ inputs.skip-play }}
+        FSR_SKIP_IOS: ${{ inputs.skip-ios }}
+        FSR_CI: ${{ inputs.ci }}
+        FSR_LAST_VERSION_CODE: ${{ inputs.last-version-code }}
+        FSR_LAST_BUILD_NUMBER: ${{ inputs.last-build-number }}
+        FSR_TODAY: ${{ inputs.today }}
+        FSR_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+
+        ARGS=("$FSR_PROJECT_PATH" "--out" "$FSR_OUT_DIR" "--no-fail")
+        if [ "$FSR_SKIP_GATES" = "true" ]; then
+          ARGS+=("--skip-gates")
+        fi
+        if [ "$FSR_SKIP_PLAY" = "true" ]; then
+          ARGS+=("--skip-play")
+        fi
+        if [ "$FSR_SKIP_IOS" = "true" ]; then
+          ARGS+=("--skip-ios")
+        fi
+        if [ "$FSR_CI" = "true" ]; then
+          ARGS+=("--ci")
+        fi
+        if [ -n "$FSR_LAST_VERSION_CODE" ]; then
+          ARGS+=("--last-version-code" "$FSR_LAST_VERSION_CODE")
+        fi
+        if [ -n "$FSR_LAST_BUILD_NUMBER" ]; then
+          ARGS+=("--last-build-number" "$FSR_LAST_BUILD_NUMBER")
+        fi
+        if [ -n "$FSR_TODAY" ]; then
+          ARGS+=("--today" "$FSR_TODAY")
+        fi
+
+        SARIF_FILE=""
+        if [ "$FSR_SARIF" = "true" ]; then
+          if [ -n "$FSR_SARIF_FILE" ]; then
+            SARIF_FILE="$FSR_SARIF_FILE"
+          else
+            SARIF_FILE="$FSR_OUT_DIR/results.sarif"
+          fi
+          ARGS+=("--sarif" "$SARIF_FILE")
+        fi
+
+        dart run "$FSR_ACTION_PATH/skills/flutter-store-ready/scripts/project_report.dart" "${ARGS[@]}"
+
+        FINDINGS_FILE="$FSR_OUT_DIR/findings.json"
+        REPORT_FILE="$FSR_OUT_DIR/PROJECT_REPORT.md"
+
+        VERDICT=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.verdict);' "$FINDINGS_FILE")
+        BLOCKING=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.counts.fail ?? 0);' "$FINDINGS_FILE")
+        WARNINGS=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.counts.warn ?? 0);' "$FINDINGS_FILE")
+        MANUAL=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.counts.manual ?? 0);' "$FINDINGS_FILE")
+
+        {
+          echo "verdict=$VERDICT"
+          echo "blocking-count=$BLOCKING"
+          echo "warning-count=$WARNINGS"
+          echo "manual-count=$MANUAL"
+          echo "sarif-file=$SARIF_FILE"
+          echo "report-file=$REPORT_FILE"
+          echo "findings-file=$FINDINGS_FILE"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: inputs.sarif == 'true' && inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.audit.outputs.sarif-file }}
+
+    - name: Enforce fail-on threshold
+      shell: bash
+      env:
+        FSR_FAIL_ON: ${{ inputs.fail-on }}
+        FSR_BLOCKING: ${{ steps.audit.outputs.blocking-count }}
+        FSR_WARNINGS: ${{ steps.audit.outputs.warning-count }}
+        FSR_REPORT_FILE: ${{ steps.audit.outputs.report-file }}
+      run: |
+        set -euo pipefail
+        case "$FSR_FAIL_ON" in
+          blocking)
+            if [ "$FSR_BLOCKING" -gt 0 ]; then
+              echo "::error::flutter-store-ready found $FSR_BLOCKING blocking issue(s). See $FSR_REPORT_FILE."
+              exit 1
+            fi
+            ;;
+          warning)
+            if [ "$((FSR_BLOCKING + FSR_WARNINGS))" -gt 0 ]; then
+              echo "::error::flutter-store-ready found $FSR_BLOCKING blocking and $FSR_WARNINGS warning issue(s). See $FSR_REPORT_FILE."
+              exit 1
+            fi
+            ;;
+          none)
+            ;;
+          *)
+            echo "::error::Invalid fail-on value '$FSR_FAIL_ON'. Expected 'blocking', 'warning', or 'none'."
+            exit 2
+            ;;
+        esac

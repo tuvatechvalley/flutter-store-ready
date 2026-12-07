@@ -203,6 +203,17 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  if (args.isEmpty || args.contains('sarif')) {
+    checks++;
+    final problem = await _sarifExport(scripts, root);
+    if (problem == null) {
+      print('PASS  sarif');
+    } else {
+      failed++;
+      print('FAIL  sarif\n      - $problem');
+    }
+  }
+
   print(
     '\n$checks checks, ${failed == 0 ? 'everything passes' : '$failed test(s) failed'}.',
   );
@@ -264,6 +275,7 @@ Future<String?> _installMergesWindowsPubspec(String scripts) async {
     for (final helper in [
       'dart_scanner.dart',
       'project_detector.dart',
+      'sarif_export.dart',
       'store_policies.dart',
       'store_policies.json',
     ]) {
@@ -568,5 +580,166 @@ Future<String?> _policyStalenessAndDeadline(String scripts) async {
     return null;
   } finally {
     dir.deleteSync(recursive: true);
+  }
+}
+
+/// Validates SARIF 2.1.0 output from `project_report.dart --sarif <path>` and
+/// verifies invalid `--sarif` invocations exit with code 2.
+Future<String?> _sarifExport(String scripts, String root) async {
+  final out = Directory.systemTemp.createTempSync('fp_sarif');
+  try {
+    final sarifPath = '${out.path}/results.sarif';
+    final fixture = '$root/tests/fixtures/android-edge';
+    final r = await Process.run(
+      Platform.resolvedExecutable,
+      [
+        '$scripts/project_report.dart',
+        fixture,
+        '--skip-gates',
+        '--no-fail',
+        '--out',
+        out.path,
+        '--sarif',
+        sarifPath,
+      ],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    if (r.exitCode != 0) {
+      return 'project_report.dart --sarif failed (${r.exitCode}):\n${r.stderr}';
+    }
+    final sarifFile = File(sarifPath);
+    if (!sarifFile.existsSync()) {
+      return 'SARIF file was not created at $sarifPath';
+    }
+    final decoded =
+        jsonDecode(sarifFile.readAsStringSync()) as Map<String, Object?>;
+    if (decoded[r'$schema'] !=
+        'https://json.schemastore.org/sarif-2.1.0.json') {
+      return 'unexpected SARIF \$schema: ${decoded[r'$schema']}';
+    }
+    if (decoded['version'] != '2.1.0') {
+      return 'unexpected SARIF version: ${decoded['version']}';
+    }
+    final runs = (decoded['runs'] as List?)?.cast<Map<String, Object?>>();
+    if (runs == null || runs.isEmpty) return 'SARIF runs is empty';
+
+    final run = runs.first;
+    final driver = ((run['tool'] as Map?)?['driver'] as Map?)
+        ?.cast<String, Object?>();
+    if (driver == null) return 'SARIF tool.driver is missing';
+    if (driver['name'] != 'flutter-store-ready') {
+      return 'unexpected driver.name: ${driver['name']}';
+    }
+    if ('${driver['informationUri'] ?? ''}'.isEmpty) {
+      return 'driver.informationUri is missing';
+    }
+    final rules = (driver['rules'] as List?)?.cast<Map<String, Object?>>();
+    if (rules == null || rules.isEmpty) return 'driver.rules is empty';
+    final ruleIds = <String>{};
+    for (final rule in rules) {
+      final id = '${rule['id'] ?? ''}';
+      if (id.isEmpty) return 'rule with empty id';
+      if (!ruleIds.add(id)) return 'duplicate rule id: $id';
+    }
+
+    final results = (run['results'] as List?)?.cast<Map<String, Object?>>();
+    if (results == null || results.isEmpty) return 'SARIF results is empty';
+
+    final findings = jsonDecode(
+      File('${out.path}/findings.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+    final counts = (findings['counts'] as Map).cast<String, Object?>();
+    final hasFail = (counts['fail'] as int? ?? 0) > 0;
+    final hasWarn = (counts['warn'] as int? ?? 0) > 0;
+    final hasManual = (counts['manual'] as int? ?? 0) > 0;
+
+    final seenLevels = <String>{};
+    var hasFileLineLocation = false;
+    for (final res in results) {
+      final ruleId = '${res['ruleId'] ?? ''}';
+      if (!ruleIds.contains(ruleId)) {
+        return 'result references unknown ruleId "$ruleId"';
+      }
+      final level = '${res['level'] ?? ''}';
+      if (!const {'error', 'warning', 'note'}.contains(level)) {
+        return 'invalid SARIF result level "$level"';
+      }
+      seenLevels.add(level);
+      final msg = '${(res['message'] as Map?)?['text'] ?? ''}';
+      if (msg.isEmpty) return 'result for $ruleId has empty message.text';
+
+      final locs = (res['locations'] as List?)?.cast<Map<String, Object?>>();
+      if (locs == null || locs.isEmpty) {
+        return 'result for $ruleId has no locations';
+      }
+      final phys = (locs.first['physicalLocation'] as Map?)
+          ?.cast<String, Object?>();
+      final uri = '${(phys?['artifactLocation'] as Map?)?['uri'] ?? ''}';
+      if (uri.isEmpty || uri.contains('\\') || uri.contains('://')) {
+        return 'invalid artifactLocation.uri "$uri" for $ruleId';
+      }
+      final region = (phys?['region'] as Map?)?.cast<String, Object?>();
+      if (region != null) {
+        final startLine = region['startLine'];
+        if (startLine is! int || startLine < 1) {
+          return 'invalid startLine $startLine for $ruleId';
+        }
+        if (uri.endsWith('.dart') || uri.endsWith('.xml')) {
+          hasFileLineLocation = true;
+        }
+      }
+    }
+    if (hasFail && !seenLevels.contains('error')) {
+      return 'expected at least one SARIF error for fail findings';
+    }
+    if (hasWarn && !seenLevels.contains('warning')) {
+      return 'expected at least one SARIF warning for warn findings';
+    }
+    if (hasManual && !seenLevels.contains('note')) {
+      return 'expected at least one SARIF note for manual findings';
+    }
+    if (!hasFileLineLocation) {
+      return 'expected at least one file:line physicalLocation with startLine';
+    }
+
+    for (final badArgs in [
+      ['--sarif'],
+      ['--sarif', '--no-fail'],
+    ]) {
+      final bad = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          '$scripts/project_report.dart',
+          fixture,
+          '--skip-gates',
+          '--skip-play',
+          '--skip-ios',
+          ...badArgs,
+        ],
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
+      if (bad.exitCode != 2) {
+        return 'expected exit code 2 for $badArgs, got ${bad.exitCode}';
+      }
+    }
+
+    final actionFile = File('$root/action.yml');
+    if (!actionFile.existsSync()) return 'action.yml is missing at repo root';
+    final actionText = actionFile.readAsStringSync();
+    for (final required in [
+      'using: "composite"',
+      'dart-lang/setup-dart@',
+      'project_report.dart',
+      'github/codeql-action/upload-sarif@',
+    ]) {
+      if (!actionText.contains(required)) {
+        return 'action.yml missing required token "$required"';
+      }
+    }
+    return null;
+  } finally {
+    out.deleteSync(recursive: true);
   }
 }

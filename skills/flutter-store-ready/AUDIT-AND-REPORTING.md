@@ -3,7 +3,7 @@
 ## Run the automated audit
 
 ```sh
-dart run <skill>/scripts/project_report.dart <project> [--last-version-code N] [--last-build-number N] [--out <dir>]
+dart run <skill>/scripts/project_report.dart <project> [--last-version-code N] [--last-build-number N] [--out <dir>] [--sarif <path>]
 ```
 
 Output (default `<project>/build/reports/flutter-store-ready/`, git-ignored):
@@ -12,10 +12,11 @@ Output (default `<project>/build/reports/flutter-store-ready/`, git-ignored):
 |---|---|
 | `PROJECT_REPORT.md` | verdict, ❌ Missing (blocking), ⚠️ Recommended, 📝 Manual tasks, ✅ Done, quality-gate output |
 | `findings.json` | machine-readable report (`project`, `projectKind`, `verdict`, `counts`, `items`) |
+| `results.sarif` (with `--sarif <path>`) | SARIF 2.1.0 output for GitHub Code Scanning (`fail` → `error`, `warn` → `warning`, `manual` → `note`, `pass` omitted) |
 | `PLAY_READINESS.md` / `play_readiness.json` | Google Play audit details |
 | `APP_STORE_READINESS.md` / `app_store_readiness.json` | App Store (iOS) audit details |
 
-Exit code 1 when anything is blocking. Flags: `--skip-gates` (no format/analyze/test run), `--gates-passed`, `--skip-play`, `--skip-ios`, `--last-version-code N`, `--last-build-number N`, `--today YYYY-MM-DD` (override the reference date for policy deadline and freshness checks), `--no-fail`, `--ci` (on CI pipelines missing signing keys and `config/prod.json` become warnings instead of blockers).
+Exit code 1 when anything is blocking. Flags: `--sarif <path>` (write SARIF 2.1.0 output), `--skip-gates` (no format/analyze/test run), `--gates-passed`, `--skip-play`, `--skip-ios`, `--last-version-code N`, `--last-build-number N`, `--today YYYY-MM-DD` (override the reference date for policy deadline and freshness checks), `--no-fail`, `--ci` (on CI pipelines missing signing keys and `config/prod.json` become warnings instead of blockers).
 
 Store policy thresholds (`targetSdk`, minimum iOS deployment target, Xcode version, 16 KB AGP/NDK) are loaded from `scripts/store_policies.json`. If `checkedDate` is older than 120 days, the report warns that policy dates should be refreshed; once `appStore.nextDeadlineDate` has passed, an iOS deployment target below `nextDeploymentTarget` is elevated from a warning to a blocker.
 

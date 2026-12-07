@@ -4,8 +4,9 @@
 // missing".
 //
 //   dart run <skill>/scripts/project_report.dart [project_dir]
-//        [--out <dir>] [--skip-gates] [--gates-passed] [--skip-play] [--skip-ios]
-//        [--no-fail] [--last-version-code <n>] [--last-build-number <n>]
+//        [--out <dir>] [--sarif <path>] [--skip-gates] [--gates-passed]
+//        [--skip-play] [--skip-ios] [--no-fail] [--last-version-code <n>]
+//        [--last-build-number <n>] [--today YYYY-MM-DD]
 //        [--ci]   signing material and config/prod.json cannot exist on CI:
 //                 their absence is a warning instead of a blocker
 //
@@ -22,6 +23,7 @@ import 'dart:io';
 
 import 'dart_scanner.dart';
 import 'project_detector.dart';
+import 'sarif_export.dart';
 import 'store_policies.dart';
 
 enum Level { pass, warn, fail, manual }
@@ -93,6 +95,7 @@ Future<void> main(List<String> args) async {
 
   final valueFlags = {
     '--out',
+    '--sarif',
     '--last-version-code',
     '--last-build-number',
     '--today',
@@ -114,6 +117,14 @@ Future<void> main(List<String> args) async {
     stderr.writeln(
       'Invalid --today date "${todayArg ?? ''}": expected YYYY-MM-DD.',
     );
+    exitCode = 2;
+    return;
+  }
+  final hasSarifFlag = args.contains('--sarif');
+  final sarifArg = opt('--sarif');
+  if (hasSarifFlag &&
+      (sarifArg == null || sarifArg.isEmpty || sarifArg.startsWith('--'))) {
+    stderr.writeln('Invalid --sarif path: expected a file path.');
     exitCode = 2;
     return;
   }
@@ -186,7 +197,7 @@ Future<void> main(List<String> args) async {
     );
   }
 
-  _write(outDir, args.contains('--no-fail'));
+  _write(outDir, args.contains('--no-fail'), sarifPath: sarifArg);
 }
 
 // --------------------------------------------------------------------- gates
@@ -2045,7 +2056,7 @@ Future<void> _runAppStoreAudit(
 
 // --------------------------------------------------------------------- report
 
-void _write(String outDir, bool noFail) {
+void _write(String outDir, bool noFail, {String? sarifPath}) {
   int count(Level l) => _items.where((i) => i.level == l).length;
   final fails = count(Level.fail);
   final warns = count(Level.warn);
@@ -2136,6 +2147,7 @@ void _write(String outDir, bool noFail) {
   Directory(outDir).createSync(recursive: true);
   final report = File('$outDir/PROJECT_REPORT.md')
     ..writeAsStringSync(b.toString());
+  final serializedItems = [for (final i in _items) i.toJson()];
   File('$outDir/findings.json').writeAsStringSync(
     const JsonEncoder.withIndent('  ').convert({
       'project': name,
@@ -2144,15 +2156,22 @@ void _write(String outDir, bool noFail) {
           ? 'not_ready'
           : (warns > 0 ? 'almost_ready' : 'ready'),
       'counts': {for (final l in Level.values) l.name: count(l)},
-      'items': [for (final i in _items) i.toJson()],
+      'items': serializedItems,
     }),
   );
+  File? sarifFile;
+  if (sarifPath != null) {
+    sarifFile = writeSarifReport(serializedItems, sarifPath);
+  }
 
   print('\n$verdict');
   for (final i in _items.where((i) => i.level == Level.fail)) {
     print('  MISSING  ${i.title} (${i.section}): ${clean(i.detail)}');
   }
   print('\nReport: ${report.path}');
+  if (sarifFile != null) {
+    print('SARIF:  ${sarifFile.path}');
+  }
   if (fails > 0 && !noFail) exitCode = 1;
 }
 

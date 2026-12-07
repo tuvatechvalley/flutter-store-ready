@@ -244,6 +244,7 @@ void _installTools() {
     'harden_platforms.dart',
     'dart_scanner.dart',
     'project_detector.dart',
+    'sarif_export.dart',
     'store_policies.dart',
     'store_policies.json',
   ]) {

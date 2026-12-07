@@ -75,11 +75,39 @@ Open your agent in a mobile project and ask, for example:
 Standalone CLI usage (no agent required):
 
 ```sh
-dart run skills/flutter-store-ready/scripts/project_report.dart path/to/app
+dart run skills/flutter-store-ready/scripts/project_report.dart path/to/app --sarif build/reports/flutter-store-ready/results.sarif
 dart run skills/flutter-store-ready/scripts/play_readiness.dart path/to/app --last-version-code 41
 dart run skills/flutter-store-ready/scripts/app_store_readiness.dart path/to/app --last-build-number 41
 dart run skills/flutter-store-ready/scripts/install.dart path/to/flutter_app [--starter]
 ```
+
+## GitHub Action & SARIF (CI)
+
+Run the store-readiness audit on pull requests and upload SARIF 2.1.0 results to GitHub Code Scanning:
+
+```yaml
+name: Store readiness
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: tuvatechvalley/flutter-store-ready@main
+        with:
+          path: .
+          fail-on: blocking       # blocking | warning | none
+          sarif: 'true'
+          upload-sarif: 'true'    # requires security-events: write
+```
+
+Key inputs: `path`, `fail-on`, `sarif`, `upload-sarif`, `skip-gates` (default `'true'` so Flutter SDK is not required), `ci` (default `'true'`), `skip-play`, `skip-ios`, `last-version-code`, `last-build-number`. Outputs: `verdict`, `blocking-count`, `warning-count`, `manual-count`, `sarif-file`, `report-file`, `findings-file`.
 
 ## Tests
 
@@ -103,7 +131,7 @@ dart run tests/run.dart expo-bad        # Expo managed multi-store audit
 | `GOOGLE-PLAY-RELEASE.md` | upload key, `key.properties`, versioning, targetSdk, 16 KB, Play Console checklist |
 | `APP-STORE-RELEASE.md` | bundle id, signing, `Info.plist`, privacy manifest, TestFlight, App Store Connect |
 | `AUDIT-AND-REPORTING.md` | structural audit coverage, manual code checks, report format |
-| `scripts/` | `install`, `verify`, `project_report`, `play_readiness`, `app_store_readiness`, `check_forbidden`, `harden_platforms`, `dart_scanner`, `project_detector`, `store_policies` + `store_policies.json` |
+| `scripts/` | `install`, `verify`, `project_report`, `play_readiness`, `app_store_readiness`, `check_forbidden`, `harden_platforms`, `dart_scanner`, `project_detector`, `sarif_export`, `store_policies` + `store_policies.json` |
 | `templates/starter_app/` | reference app (Flutter ≥ 3.47, `material_ui`, Riverpod 3, `go_router`, `Dio`) with 136 tests and CI |
 
 ## Contributing
