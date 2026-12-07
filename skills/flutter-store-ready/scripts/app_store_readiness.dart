@@ -52,6 +52,7 @@ void _add(String area, String title, Status s, String detail, [String? fix]) =>
 late final String _root;
 late final ProjectProfile _profile;
 late final AppStorePolicies _policy;
+late final DateTime _today;
 
 /// `--ci`: the signing team / certificates are not on a CI machine.
 bool _ci = false;
@@ -64,7 +65,13 @@ Future<void> main(List<String> args) async {
     return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
   }
 
-  const valueFlags = {'--ipa', '--last-build-number', '--report', '--json'};
+  const valueFlags = {
+    '--ipa',
+    '--last-build-number',
+    '--report',
+    '--json',
+    '--today',
+  };
   final positional = <String>[];
   for (var i = 0; i < args.length; i++) {
     if (valueFlags.contains(args[i])) {
@@ -76,6 +83,13 @@ Future<void> main(List<String> args) async {
   _root = Directory(
     positional.isEmpty ? Directory.current.path : positional.first,
   ).resolveSymbolicLinksSync();
+  final todayArg = opt('--today');
+  if (todayArg != null && StorePolicies.parseIsoDate(todayArg) == null) {
+    stderr.writeln('Invalid --today date "$todayArg": expected YYYY-MM-DD.');
+    exitCode = 2;
+    return;
+  }
+  _today = StorePolicies.resolveToday(todayArg);
   _ci = args.contains('--ci');
   _policy = StorePolicies.load().appStore;
   _profile = ProjectProfile.detect(_root);
@@ -667,20 +681,24 @@ void _checkBuildSettings(String plist, String pbx, bool ipad) {
   } else {
     final minDep = _policy.minDeploymentTarget;
     final nextDep = _policy.nextDeploymentTarget;
+    final deadlinePassed = _policy.isNextDeadlinePassed(_today);
+    final effectiveMin = deadlinePassed ? nextDep : minDep;
     final lowest = targets.reduce((a, b) => _versionAtLeast(a, b) ? b : a);
-    final ok = _versionAtLeast(lowest, minDep);
-    final futureProof = _versionAtLeast(lowest, nextDep);
+    final ok = _versionAtLeast(lowest, effectiveMin);
+    final futureProof = deadlinePassed ? ok : _versionAtLeast(lowest, nextDep);
     _add(
       area,
       'Deployment target',
       !ok ? Status.fail : (futureProof ? Status.pass : Status.warn),
       !ok
-          ? 'iOS $lowest: App Store Connect only accepts apps targeting iOS $minDep or later.'
+          ? (deadlinePassed
+                ? 'iOS $lowest: since ${_policy.nextDeadline} (${_policy.nextDeadlineDate}), App Store Connect requires iOS $nextDep or later (${_policy.nextRequirement}).'
+                : 'iOS $lowest: App Store Connect only accepts apps targeting iOS $minDep or later.')
           : futureProof
           ? 'iOS $lowest.'
           : 'iOS $lowest is accepted today. ${_policy.nextRequirement}.',
       !ok
-          ? 'Set the iOS deployment target to $minDep+ in Xcode.'
+          ? 'Set the iOS deployment target to $effectiveMin+ in Xcode.'
           : futureProof
           ? null
           : 'Plan to raise the deployment target to $nextDep before ${_policy.nextDeadline} (check which of your users are still on older iOS versions).',

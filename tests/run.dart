@@ -27,9 +27,10 @@ Future<void> main(List<String> args) async {
   final root = File.fromUri(Platform.script).parent.parent.path;
   final scripts = '$root/skills/flutter-store-ready/scripts';
   final fixtures =
-      Directory(
-          '$root/tests/fixtures',
-        ).listSync().whereType<Directory>().toList()
+      Directory('$root/tests/fixtures')
+          .listSync()
+          .whereType<Directory>()
+          .toList()
         ..sort((a, b) => a.path.compareTo(b.path));
 
   var failed = 0;
@@ -37,9 +38,9 @@ Future<void> main(List<String> args) async {
   for (final dir in fixtures) {
     final name = dir.path.split(RegExp(r'[\\/]')).last;
     if (args.isNotEmpty && !args.contains(name)) continue;
-    final expected =
-        jsonDecode(File('${dir.path}/expected.json').readAsStringSync())
-            as Map<String, Object?>;
+    final expected = jsonDecode(
+      File('${dir.path}/expected.json').readAsStringSync(),
+    ) as Map<String, Object?>;
     final problems = <String>[];
     final out = Directory.systemTemp.createTempSync('fp_$name');
     try {
@@ -111,9 +112,8 @@ Future<void> main(List<String> args) async {
                 .cast<Map<String, Object?>>()) {
           checks++;
           final levels = (e['levels'] as List?)?.cast<String>();
-          final found = named(
-            e,
-          ).where((i) => levels == null || levels.contains(i['level']));
+          final found = named(e)
+              .where((i) => levels == null || levels.contains(i['level']));
           if (found.isNotEmpty) {
             problems.add(
               'false positive: "${e['title']}" reported as ${found.map((i) => i['level']).join('/')}: ${found.first['detail']}',
@@ -128,9 +128,8 @@ Future<void> main(List<String> args) async {
           '$scripts/check_forbidden.dart',
           dir.path,
         ], stdoutEncoding: utf8);
-        final m = RegExp(
-          r'(\d+) blocking, (\d+) warning',
-        ).firstMatch('${f.stdout}');
+        final m = RegExp(r'(\d+) blocking, (\d+) warning')
+            .firstMatch('${f.stdout}');
         final got = {
           'blocking': int.parse(m?.group(1) ?? '0'),
           'warnings': int.parse(m?.group(2) ?? '0'),
@@ -193,6 +192,17 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  if (args.isEmpty || args.contains('policy-dates')) {
+    checks++;
+    final problem = await _policyStalenessAndDeadline(scripts);
+    if (problem == null) {
+      print('PASS  policy-dates');
+    } else {
+      failed++;
+      print('FAIL  policy-dates\n      - $problem');
+    }
+  }
+
   print(
     '\n$checks checks, ${failed == 0 ? 'everything passes' : '$failed test(s) failed'}.',
   );
@@ -229,9 +239,8 @@ Future<String?> _installMergesWindowsPubspec(String scripts) async {
       ].join('\r\n'),
     );
     Directory('${dir.path}/lib').createSync();
-    File(
-      '${dir.path}/lib/main.dart',
-    ).writeAsStringSync('void main() {} // _incrementCounter');
+    File('${dir.path}/lib/main.dart')
+        .writeAsStringSync('void main() {} // _incrementCounter');
     // --force: the starter's Flutter version gate is not what is tested here.
     final r = await Process.run(
       Platform.resolvedExecutable,
@@ -427,4 +436,119 @@ List<String> _checkSkillFiles(String skillsDir) {
     }
   }
   return problems;
+}
+
+/// Same fixture run with two `--today` dates:
+/// - fresh & before nextDeadlineDate → Deployment target is warn, no freshness warn
+/// - stale (>120 days) & after nextDeadlineDate → Deployment target is fail, freshness warn
+Future<String?> _policyStalenessAndDeadline(String scripts) async {
+  final dir = Directory.systemTemp.createTempSync('fp_policy_dates');
+  try {
+    File('${dir.path}/pubspec.yaml').writeAsStringSync(
+      'name: policy_fixture\n'
+      'version: 1.0.0+1\n'
+      'environment:\n  sdk: ^3.8.0\n'
+      'dependencies:\n  flutter:\n    sdk: flutter\n',
+    );
+    Directory('${dir.path}/lib').createSync();
+    File('${dir.path}/lib/main.dart').writeAsStringSync('void main() {}\n');
+    Directory('${dir.path}/ios/Runner.xcodeproj').createSync(recursive: true);
+    File('${dir.path}/ios/Runner.xcodeproj/project.pbxproj').writeAsStringSync(
+      'PRODUCT_BUNDLE_IDENTIFIER = com.acme.policy;\n'
+      'DEVELOPMENT_TEAM = ABCDE12345;\n'
+      'IPHONEOS_DEPLOYMENT_TARGET = 14.0;\n',
+    );
+    Directory('${dir.path}/ios/Runner').createSync(recursive: true);
+    File('${dir.path}/ios/Runner/Info.plist').writeAsStringSync(
+      '<?xml version="1.0" encoding="UTF-8"?>\n'
+      '<plist version="1.0"><dict>\n'
+      '  <key>CFBundleDisplayName</key><string>PolicyApp</string>\n'
+      '  <key>CFBundleShortVersionString</key><string>1.0.0</string>\n'
+      '  <key>CFBundleVersion</key><string>1</string>\n'
+      '</dict></plist>\n',
+    );
+
+    Future<List<Map<String, Object?>>?> runFor(String today) async {
+      final out = Directory.systemTemp.createTempSync('fp_policy_out_$today');
+      try {
+        final r = await Process.run(
+          Platform.resolvedExecutable,
+          [
+            '$scripts/project_report.dart',
+            dir.path,
+            '--skip-gates',
+            '--skip-play',
+            '--no-fail',
+            '--today',
+            today,
+            '--out',
+            out.path,
+          ],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        final f = File('${out.path}/findings.json');
+        if (r.exitCode != 0 || !f.existsSync()) return null;
+        return ((jsonDecode(f.readAsStringSync()) as Map)['items'] as List)
+            .cast<Map<String, Object?>>();
+      } finally {
+        out.deleteSync(recursive: true);
+      }
+    }
+
+    final before = await runFor('2026-12-15');
+    if (before == null) return 'project_report.dart failed for 2026-12-15';
+    final depBefore = before
+        .where((i) => i['title'] == 'Deployment target')
+        .firstOrNull;
+    if (depBefore == null || depBefore['level'] != 'warn') {
+      return 'expected Deployment target warn on 2026-12-15, got ${depBefore?['level']}';
+    }
+    if (before.any((i) => i['title'] == 'Store policy freshness')) {
+      return 'false positive: Store policy freshness warned on 2026-12-15';
+    }
+
+    final after = await runFor('2027-05-01');
+    if (after == null) return 'project_report.dart failed for 2027-05-01';
+    final depAfter = after
+        .where((i) => i['title'] == 'Deployment target')
+        .firstOrNull;
+    if (depAfter == null || depAfter['level'] != 'fail') {
+      return 'expected Deployment target fail on 2027-05-01, got ${depAfter?['level']}';
+    }
+    final depDetail = '${depAfter['detail']}';
+    if (!depDetail.contains('2027-04-28') || !depDetail.contains('15.0')) {
+      return 'Deployment target detail missing deadline/version: $depDetail';
+    }
+    final stale = after
+        .where((i) => i['title'] == 'Store policy freshness')
+        .firstOrNull;
+    if (stale == null || stale['level'] != 'warn') {
+      return 'expected Store policy freshness warn on 2027-05-01, got ${stale?['level']}';
+    }
+    if (!'${stale['detail']}'.contains('2026-11-27')) {
+      return 'Store policy freshness detail missing checkedDate: ${stale['detail']}';
+    }
+
+    final bad = await Process.run(
+      Platform.resolvedExecutable,
+      [
+        '$scripts/project_report.dart',
+        dir.path,
+        '--skip-gates',
+        '--skip-play',
+        '--skip-ios',
+        '--today',
+        'not-a-date',
+      ],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    if (bad.exitCode != 2) {
+      return 'expected exit code 2 for invalid --today, got ${bad.exitCode}';
+    }
+    return null;
+  } finally {
+    dir.deleteSync(recursive: true);
+  }
 }

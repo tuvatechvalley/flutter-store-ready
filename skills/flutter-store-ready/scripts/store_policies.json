@@ -23,6 +23,7 @@
     "requiredXcodeSince": "2026-04-28",
     "nextDeploymentTarget": "15.0",
     "nextDeadline": "April 2027",
+    "nextDeadlineDate": "2027-04-28",
     "nextRequirement": "From April 2027: built with the iOS 27 SDK, targeting iOS 15 or later",
     "defaultIconMd5": [
       "c785f8932297af4acd5f5ccb7630f01c"

@@ -60,6 +60,7 @@ final class AppStorePolicies {
     required this.requiredXcodeSince,
     required this.nextDeploymentTarget,
     required this.nextDeadline,
+    required this.nextDeadlineDate,
     required this.nextRequirement,
     required this.defaultIconMd5,
   });
@@ -70,8 +71,14 @@ final class AppStorePolicies {
   final String requiredXcodeSince;
   final String nextDeploymentTarget;
   final String nextDeadline;
+  final String nextDeadlineDate;
   final String nextRequirement;
   final Set<String> defaultIconMd5;
+
+  bool isNextDeadlinePassed(DateTime today) {
+    final deadline = StorePolicies.parseIsoDate(nextDeadlineDate);
+    return deadline != null && !today.isBefore(deadline);
+  }
 
   static const fallback = AppStorePolicies(
     minDeploymentTarget: '13.0',
@@ -80,6 +87,7 @@ final class AppStorePolicies {
     requiredXcodeSince: '2026-04-28',
     nextDeploymentTarget: '15.0',
     nextDeadline: 'April 2027',
+    nextDeadlineDate: '2027-04-28',
     nextRequirement:
         'From April 2027: built with the iOS 27 SDK, targeting iOS 15 or later',
     defaultIconMd5: {'c785f8932297af4acd5f5ccb7630f01c'},
@@ -106,6 +114,35 @@ final class StorePolicies {
   final GooglePlayPolicies googlePlay;
   final AppStorePolicies appStore;
   final FlutterPolicies flutter;
+
+  static const staleAfterDays = 120;
+
+  static DateTime? parseIsoDate(String? raw) {
+    if (raw == null) return null;
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(raw.trim());
+    if (m == null) return null;
+    final y = int.parse(m.group(1)!);
+    final mo = int.parse(m.group(2)!);
+    final d = int.parse(m.group(3)!);
+    final dt = DateTime.utc(y, mo, d);
+    if (dt.year != y || dt.month != mo || dt.day != d) return null;
+    return dt;
+  }
+
+  static DateTime resolveToday(String? todayFlag) {
+    final parsed = parseIsoDate(todayFlag);
+    if (parsed != null) return parsed;
+    final now = DateTime.now().toUtc();
+    return DateTime.utc(now.year, now.month, now.day);
+  }
+
+  int? ageInDays(DateTime today) {
+    final checked = parseIsoDate(checkedDate);
+    if (checked == null) return null;
+    return today.difference(checked).inDays;
+  }
+
+  bool isStale(DateTime today) => (ageInDays(today) ?? 0) > staleAfterDays;
 
   static const fallback = StorePolicies(
     checkedDate: '2026-11-27',
@@ -187,6 +224,7 @@ final class StorePolicies {
             af.nextDeploymentTarget,
           ),
           nextDeadline: _str(ios['nextDeadline'], af.nextDeadline),
+          nextDeadlineDate: _str(ios['nextDeadlineDate'], af.nextDeadlineDate),
           nextRequirement: _str(ios['nextRequirement'], af.nextRequirement),
           defaultIconMd5: _strSet(ios['defaultIconMd5'], af.defaultIconMd5),
         ),

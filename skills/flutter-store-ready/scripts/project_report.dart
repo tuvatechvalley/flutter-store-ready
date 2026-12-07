@@ -91,7 +91,12 @@ Future<void> main(List<String> args) async {
     return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
   }
 
-  final valueFlags = {'--out', '--last-version-code', '--last-build-number'};
+  final valueFlags = {
+    '--out',
+    '--last-version-code',
+    '--last-build-number',
+    '--today',
+  };
   final positional = <String>[];
   for (var i = 0; i < args.length; i++) {
     if (valueFlags.contains(args[i])) {
@@ -100,6 +105,14 @@ Future<void> main(List<String> args) async {
       positional.add(args[i]);
     }
   }
+  final todayArg = opt('--today');
+  if (todayArg != null && StorePolicies.parseIsoDate(todayArg) == null) {
+    stderr.writeln('Invalid --today date "$todayArg": expected YYYY-MM-DD.');
+    exitCode = 2;
+    return;
+  }
+  final today = StorePolicies.resolveToday(todayArg);
+
   _root = Directory(
     positional.isEmpty ? Directory.current.path : positional.first,
   ).resolveSymbolicLinksSync();
@@ -153,11 +166,13 @@ Future<void> main(List<String> args) async {
     _checkNonFlutterApp();
   }
 
+  _checkPolicyFreshness(today);
+
   if (!args.contains('--skip-play')) {
     await _runPlayAudit(outDir, opt('--last-version-code'));
   }
   if (!args.contains('--skip-ios')) {
-    await _runAppStoreAudit(outDir, opt('--last-build-number'));
+    await _runAppStoreAudit(outDir, opt('--last-build-number'), todayArg);
   }
 
   _write(outDir, args.contains('--no-fail'));
@@ -1948,9 +1963,25 @@ Future<void> _runPlayAudit(String outDir, String? lastVersionCode) async {
   }
 }
 
+void _checkPolicyFreshness(DateTime today) {
+  if (!_policies.isStale(today)) return;
+  final age = _policies.ageInDays(today)!;
+  _add(
+    _sStore,
+    'Store policy freshness',
+    Level.warn,
+    'Store policy dates in store_policies.json were last verified on ${_policies.checkedDate} ($age days ago; older than ${StorePolicies.staleAfterDays} days). Annual Google Play and App Store SDK deadlines may have changed.',
+    'Update the flutter-store-ready skill or refresh scripts/store_policies.json against developer.apple.com/news/upcoming-requirements and developer.android.com/google/play/requirements/target-sdk.',
+  );
+}
+
 // ------------------------------------------------------------ app store audit
 
-Future<void> _runAppStoreAudit(String outDir, String? lastBuildNumber) async {
+Future<void> _runAppStoreAudit(
+  String outDir,
+  String? lastBuildNumber,
+  String? todayArg,
+) async {
   const section = 'App Store';
   if (!_profile.hasIos && !Directory('$_root/ios').existsSync()) {
     _add(
@@ -1972,6 +2003,7 @@ Future<void> _runAppStoreAudit(String outDir, String? lastBuildNumber) async {
     '$outDir/APP_STORE_READINESS.md',
     if (_ci) '--ci',
     if (lastBuildNumber != null) ...['--last-build-number', lastBuildNumber],
+    if (todayArg != null) ...['--today', todayArg],
   ]);
   final file = File(jsonPath);
   if (r.exitCode != 0 || !file.existsSync()) {
