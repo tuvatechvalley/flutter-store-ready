@@ -313,7 +313,7 @@ Map<String, Object?> findingsToSarif(
         'problem.severity': problemSeverity,
       };
       if (isSecurity) {
-        properties['security-severity'] = _levelToSecuritySeverity[level]!;
+        properties['security-severity'] = _levelToSecuritySeverity[level];
       }
       rulesById[ruleId] = {
         'id': ruleId,
@@ -333,7 +333,7 @@ Map<String, Object?> findingsToSarif(
       final props = (rule['properties']! as Map<String, Object?>);
       props['problem.severity'] = problemSeverity;
       if (isSecurity) {
-        props['security-severity'] = _levelToSecuritySeverity[level]!;
+        props['security-severity'] = _levelToSecuritySeverity[level];
       }
       ruleRankById[ruleId] = rank;
     }
