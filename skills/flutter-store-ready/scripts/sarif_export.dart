@@ -12,7 +12,7 @@ const sarifVersion = '2.1.0';
 const sarifToolName = 'flutter-store-ready';
 const sarifToolInfoUri =
     'https://github.com/tuvatechvalley/flutter-store-ready';
-const sarifToolVersion = '0.2.0';
+const sarifToolVersion = '0.3.0';
 const _maxDescriptionLength = 1024;
 
 const _levelToSarif = <String, String>{

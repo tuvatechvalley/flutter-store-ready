@@ -2,12 +2,28 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x the checks and their severities can still change between releases.
 
-## Unreleased
+## 0.3.0 — 2026-12-08
+
+### CI-Ready Output: SARIF 2.1.0 & Composite GitHub Action
+- New `sarif_export.dart` and `project_report.dart --sarif <path>` (`--sarif-path-prefix <rel>` for monorepos): emits GitHub Code Scanning–compatible SARIF 2.1.0 (`fail` → `error`, `warn` → `warning`, `manual` → `note`/`recommendation`, `pass` omitted), with normalized relative URIs, `file:line` location extraction, security-only `security-severity`, and deterministic `ruleId` collision/escalation handling.
+- New root `action.yml` composite GitHub Action (`dart-lang/setup-dart@v1`, `env:` isolation, zero Node/Python dependency via pure-Dart `--github-output` heredoc writer, optional `github/codeql-action/upload-sarif@v3`, and `fail-on: blocking | warning | none`).
+
+### Android 15 / 16 Checks (Edge-to-Edge & Predictive Back)
+- `play_readiness.dart`: warns when `windowOptOutEdgeToEdgeEnforcement=true` is set in `res/values*/*.xml` (deprecated and ignored at `targetSdk 36`) or when `android:enableOnBackInvokedCallback="false"` is set in the manifest (merged manifest supported).
+- `project_report.dart`: warns on deprecated `WillPopScope(` in Android-targeting Flutter apps (honoring `// forbidden:allow`) and passes when `PopScope` is used.
+- Added `android-edge` and `android-edge-clean` regression fixtures plus updated `GOOGLE-PLAY-RELEASE.md` and `NAVIGATION-AND-LIFECYCLE.md`.
+
+### Store Policy Freshness & Deadline Enforcement
+- `store_policies.json` / `store_policies.dart`: added machine-readable `appStore.nextDeadlineDate` (`2027-05-01`), 120-day staleness detection (`checkedDate`), and `--today YYYY-MM-DD` override across `project_report.dart` and `app_store_readiness.dart`.
+- Warns when `store_policies.json` is older than 120 days (or has an invalid `checkedDate`), and automatically elevates iOS `Deployment target` below `nextDeploymentTarget` from `warn` to `fail` once `nextDeadlineDate` passes.
+
+### Modular Audit Scripts
+- Split `project_report.dart`, `play_readiness.dart`, and `app_store_readiness.dart` into 10 topic `part` modules under `scripts/checks/` with zero behavior change (verified bit-identical `findings.json` across all fixtures) and updated `install.dart` to copy `checks/*.dart`.
 
 ### Fixes
 - Windows: directory listing no longer crashes on paths longer than ~248 characters (projects or the skill in deep folders such as OneDrive). The App Store audit used to stop with "could not run" and `install.dart --starter` crashed while copying the starter. All scripts now list folders through `listTree()` in `dart_scanner.dart`, which uses the `\\?\` extended-length prefix on Windows.
-- New regression check `deep-path` in `tests/run.dart` audits a fixture copied into a 230+ character folder.
-- README: how to clone on Windows when `git clone` reports "Filename too long".
+- New regression checks in `tests/run.dart`: `deep-path`, `policy-dates`, `sarif`, and `edge-cases` (138 total checks).
+- README: added GitHub Action & SARIF CI usage example and Windows long-path clone instructions.
 
 ## 0.2.0 — 2026-11-27
 

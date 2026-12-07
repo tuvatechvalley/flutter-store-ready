@@ -10,7 +10,7 @@ An agent skill bundle in the open [Agent Skills](https://agentskills.io) format 
 - 🍎 **App Store readiness (automated on Windows, Linux & macOS)**: bundle id, signing team, opaque 1024 px icon, deployment target, iPad orientations, ATS, export compliance, permission keys and their wording, privacy manifest, ATT, Sign in with Apple, push entitlement, certificates committed to git.
 - 📝 **Always ends with a report**: `PROJECT_REPORT.md` — ❌ missing (blocking), ⚠️ recommended, 📝 your manual store tasks, ✅ done.
 
-> **Status: 0.2.0.** Powered by a zero-dependency structural Dart scanner (`dart_scanner.dart`), cross-ecosystem project detector (`project_detector.dart`), and centralized store policy configuration (`store_policies.json`). Please report false alarms or missed bugs using the issue templates. See [CHANGELOG.md](CHANGELOG.md).
+> **Status: 0.3.0.** Powered by a zero-dependency structural Dart scanner (`dart_scanner.dart`), cross-ecosystem project detector (`project_detector.dart`), SARIF 2.1.0 / GitHub Action integration (`action.yml`), and centralized store policy configuration (`store_policies.json`). Please report false alarms or missed bugs using the issue templates. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Commands
 
@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: tuvatechvalley/flutter-store-ready@main
+      - uses: tuvatechvalley/flutter-store-ready@v0.3.0
         with:
           path: .
           fail-on: blocking       # blocking | warning | none
