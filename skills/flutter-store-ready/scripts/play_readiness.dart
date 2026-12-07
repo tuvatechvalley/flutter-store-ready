@@ -903,7 +903,7 @@ void _checkEdgeToEdgeAndPredictiveBack(String manifest, int? targetSdk) {
   if (resDir.existsSync()) {
     final optOutFiles = <String>[];
     final optOutPattern = RegExp(
-      r'<item\b[^>]*name\s*=\s*"(?:android:)?windowOptOutEdgeToEdgeEnforcement"[^>]*>\s*true\s*</item>',
+      r'''<item\b[^>]*\bname\s*=\s*["'](?:android:)?windowOptOutEdgeToEdgeEnforcement["'][^>]*>\s*true\s*</item>''',
     );
     final valueDirs = listTree(resDir).whereType<Directory>().where((d) {
       final name = d.path.split(RegExp(r'[\\/]')).last;
@@ -941,7 +941,7 @@ void _checkEdgeToEdgeAndPredictiveBack(String manifest, int? targetSdk) {
   // Predictive back opt-out in AndroidManifest.xml.
   final cleanManifest = _stripXmlComments(manifest);
   if (RegExp(
-    r'android:enableOnBackInvokedCallback\s*=\s*"false"',
+    r'''\sandroid:enableOnBackInvokedCallback\s*=\s*["']false["']''',
   ).hasMatch(cleanManifest)) {
     final targeting16 = targetSdk != null && targetSdk >= 36;
     _add(

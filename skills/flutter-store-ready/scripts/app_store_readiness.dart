@@ -83,9 +83,15 @@ Future<void> main(List<String> args) async {
   _root = Directory(
     positional.isEmpty ? Directory.current.path : positional.first,
   ).resolveSymbolicLinksSync();
+  final hasTodayFlag = args.contains('--today');
   final todayArg = opt('--today');
-  if (todayArg != null && StorePolicies.parseIsoDate(todayArg) == null) {
-    stderr.writeln('Invalid --today date "$todayArg": expected YYYY-MM-DD.');
+  if (hasTodayFlag &&
+      (todayArg == null ||
+          todayArg.startsWith('--') ||
+          StorePolicies.parseIsoDate(todayArg) == null)) {
+    stderr.writeln(
+      'Invalid --today date "${todayArg ?? ''}": expected YYYY-MM-DD.',
+    );
     exitCode = 2;
     return;
   }

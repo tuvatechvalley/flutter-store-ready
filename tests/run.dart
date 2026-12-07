@@ -508,6 +508,20 @@ Future<String?> _policyStalenessAndDeadline(String scripts) async {
       return 'false positive: Store policy freshness warned on 2026-12-15';
     }
 
+    final dayBefore = await runFor('2027-04-30');
+    if (dayBefore == null) return 'project_report.dart failed for 2027-04-30';
+    final depDayBefore = dayBefore
+        .where((i) => i['title'] == 'Deployment target')
+        .firstOrNull;
+    if (depDayBefore == null || depDayBefore['level'] != 'warn') {
+      return 'expected Deployment target warn on 2027-04-30, got ${depDayBefore?['level']}';
+    }
+    if (!dayBefore.any(
+      (i) => i['title'] == 'Store policy freshness' && i['level'] == 'warn',
+    )) {
+      return 'expected Store policy freshness warn on 2027-04-30';
+    }
+
     final after = await runFor('2027-05-01');
     if (after == null) return 'project_report.dart failed for 2027-05-01';
     final depAfter = after
@@ -517,7 +531,7 @@ Future<String?> _policyStalenessAndDeadline(String scripts) async {
       return 'expected Deployment target fail on 2027-05-01, got ${depAfter?['level']}';
     }
     final depDetail = '${depAfter['detail']}';
-    if (!depDetail.contains('2027-04-28') || !depDetail.contains('15.0')) {
+    if (!depDetail.contains('2027-05-01') || !depDetail.contains('15.0')) {
       return 'Deployment target detail missing deadline/version: $depDetail';
     }
     final stale = after
@@ -530,22 +544,26 @@ Future<String?> _policyStalenessAndDeadline(String scripts) async {
       return 'Store policy freshness detail missing checkedDate: ${stale['detail']}';
     }
 
-    final bad = await Process.run(
-      Platform.resolvedExecutable,
-      [
-        '$scripts/project_report.dart',
-        dir.path,
-        '--skip-gates',
-        '--skip-play',
-        '--skip-ios',
-        '--today',
-        'not-a-date',
-      ],
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
-    );
-    if (bad.exitCode != 2) {
-      return 'expected exit code 2 for invalid --today, got ${bad.exitCode}';
+    for (final badArgs in [
+      ['--today', 'not-a-date'],
+      ['--today'],
+    ]) {
+      final bad = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          '$scripts/project_report.dart',
+          dir.path,
+          '--skip-gates',
+          '--skip-play',
+          '--skip-ios',
+          ...badArgs,
+        ],
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
+      if (bad.exitCode != 2) {
+        return 'expected exit code 2 for $badArgs, got ${bad.exitCode}';
+      }
     }
     return null;
   } finally {

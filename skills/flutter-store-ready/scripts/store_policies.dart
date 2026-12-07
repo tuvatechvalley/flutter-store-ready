@@ -87,7 +87,7 @@ final class AppStorePolicies {
     requiredXcodeSince: '2026-04-28',
     nextDeploymentTarget: '15.0',
     nextDeadline: 'April 2027',
-    nextDeadlineDate: '2027-04-28',
+    nextDeadlineDate: '2027-05-01',
     nextRequirement:
         'From April 2027: built with the iOS 27 SDK, targeting iOS 15 or later',
     defaultIconMd5: {'c785f8932297af4acd5f5ccb7630f01c'},
@@ -135,6 +135,11 @@ final class StorePolicies {
     final now = DateTime.now().toUtc();
     return DateTime.utc(now.year, now.month, now.day);
   }
+
+  static String formatIsoDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
 
   int? ageInDays(DateTime today) {
     final checked = parseIsoDate(checkedDate);

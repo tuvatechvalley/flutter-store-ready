@@ -105,13 +105,20 @@ Future<void> main(List<String> args) async {
       positional.add(args[i]);
     }
   }
+  final hasTodayFlag = args.contains('--today');
   final todayArg = opt('--today');
-  if (todayArg != null && StorePolicies.parseIsoDate(todayArg) == null) {
-    stderr.writeln('Invalid --today date "$todayArg": expected YYYY-MM-DD.');
+  if (hasTodayFlag &&
+      (todayArg == null ||
+          todayArg.startsWith('--') ||
+          StorePolicies.parseIsoDate(todayArg) == null)) {
+    stderr.writeln(
+      'Invalid --today date "${todayArg ?? ''}": expected YYYY-MM-DD.',
+    );
     exitCode = 2;
     return;
   }
   final today = StorePolicies.resolveToday(todayArg);
+  final resolvedTodayArg = StorePolicies.formatIsoDate(today);
 
   _root = Directory(
     positional.isEmpty ? Directory.current.path : positional.first,
@@ -172,7 +179,11 @@ Future<void> main(List<String> args) async {
     await _runPlayAudit(outDir, opt('--last-version-code'));
   }
   if (!args.contains('--skip-ios')) {
-    await _runAppStoreAudit(outDir, opt('--last-build-number'), todayArg);
+    await _runAppStoreAudit(
+      outDir,
+      opt('--last-build-number'),
+      resolvedTodayArg,
+    );
   }
 
   _write(outDir, args.contains('--no-fail'));
@@ -1400,31 +1411,33 @@ void _checkNavigationAndPermissions() {
 
   // Predictive back (Android 16 / targetSdk 36): WillPopScope is deprecated
   // and breaks system predictive back gestures; PopScope replaces it.
-  final willPop = <String>[];
-  var usesPopScope = false;
-  for (final MapEntry(key: path, value: parsed) in _parsedLib().entries) {
-    final code = parsed.codeOnly;
-    usesPopScope |= RegExp(r'\bPopScope\s*(?:<[^>]*>)?\s*\(').hasMatch(code);
-    for (final m in RegExp(r'\bWillPopScope\s*\(').allMatches(code)) {
-      if (parsed.isAllowed(m.start)) continue;
-      willPop.add('$path:${parsed.lineOf(m.start)}');
+  if (_profile.hasAndroid) {
+    final willPop = <String>[];
+    var usesPopScope = false;
+    for (final MapEntry(key: path, value: parsed) in _parsedLib().entries) {
+      final code = parsed.codeOnly;
+      usesPopScope |= RegExp(r'\bPopScope\s*(?:<|\()').hasMatch(code);
+      for (final m in RegExp(r'\bWillPopScope\s*\(').allMatches(code)) {
+        if (parsed.isAllowed(m.start)) continue;
+        willPop.add('$path:${parsed.lineOf(m.start)}');
+      }
     }
-  }
-  if (willPop.isNotEmpty) {
-    _add(
-      section,
-      'Predictive back (PopScope)',
-      Level.warn,
-      'Deprecated WillPopScope used at ${_list(willPop)}. WillPopScope breaks Android predictive back gestures (enabled by default when targeting Android 16 / API 36).',
-      'Replace WillPopScope with PopScope (canPop / onPopInvokedWithResult).',
-    );
-  } else if (usesPopScope) {
-    _add(
-      section,
-      'Predictive back (PopScope)',
-      Level.pass,
-      'Uses PopScope (compatible with Android predictive back).',
-    );
+    if (willPop.isNotEmpty) {
+      _add(
+        section,
+        'Predictive back (PopScope)',
+        Level.warn,
+        'Deprecated WillPopScope used at ${_list(willPop)}. WillPopScope breaks Android predictive back gestures (enabled by default when targeting Android 16 / API 36).',
+        'Replace WillPopScope with PopScope (canPop / onPopInvokedWithResult).',
+      );
+    } else if (usesPopScope) {
+      _add(
+        section,
+        'Predictive back (PopScope)',
+        Level.pass,
+        'Uses PopScope (compatible with Android predictive back).',
+      );
+    }
   }
 
   // Permission prompts at launch.

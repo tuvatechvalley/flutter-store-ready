@@ -5,7 +5,7 @@ class CleanScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const PopScope(
+    return const PopScope<Map<String, int>>(
       canPop: true,
       child: SafeArea(child: Text('Clean')),
     );
