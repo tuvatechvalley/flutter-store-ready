@@ -1,0 +1,21 @@
+{
+  "args": ["--skip-ios"],
+  "must": [
+    {
+      "title": "Predictive back (PopScope)",
+      "level": "pass"
+    },
+    {
+      "title": "Safe areas (notch, gesture bar)",
+      "level": "pass"
+    }
+  ],
+  "must_not": [
+    {
+      "title": "Edge-to-edge opt-out (Android 16)"
+    },
+    {
+      "title": "Predictive back opt-out"
+    }
+  ]
+}

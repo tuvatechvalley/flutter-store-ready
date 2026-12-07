@@ -1,0 +1,10 @@
+name: android_edge_clean_fixture
+description: Clean Android 16 edge-to-edge and predictive back decoys.
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  flutter:
+    sdk: flutter

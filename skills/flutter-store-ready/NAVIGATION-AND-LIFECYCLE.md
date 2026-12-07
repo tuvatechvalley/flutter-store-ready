@@ -8,7 +8,7 @@ On a second-level page (opened from a tab, a "More" menu, a list) the system bac
 
 - With `go_router`: use `StatefulShellRoute` for tabs and real child routes for nested pages. Do not push pages with `Navigator.push` on top of a shell and then handle back somewhere else.
 - A `PopScope` only works on the route that is on top. One placed in the shell or the root is never reached when a nested page is open — put it on the page that needs it.
-- Predictive back (Android 14+): never block back without telling the user why (unsaved form → confirm dialog).
+- Predictive back (Android 14+, default at targetSdk 36 / Android 16): replace deprecated `WillPopScope` with `PopScope`, and never block back without telling the user why (unsaved form → confirm dialog).
 
 Test it (required when the app has tabs or nested pages):
 

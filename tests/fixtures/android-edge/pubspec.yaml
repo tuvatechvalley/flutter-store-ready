@@ -1,0 +1,10 @@
+name: android_edge_fixture
+description: Planted Android 15/16 edge-to-edge and predictive back issues with decoys.
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  flutter:
+    sdk: flutter

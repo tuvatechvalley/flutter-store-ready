@@ -37,6 +37,8 @@ The audit checks: key.properties fields, keystore exists, alias/password correct
 ## 4. SDK levels and native
 
 - targetSdk ≥ **36** for new apps and updates since 2026-08-31 (re-check every year: Play raises it each August 31). Flutter's default `flutter.targetSdkVersion` is 36 on current stable.
+- Edge-to-edge (Android 15+): enforced by default at targetSdk 35+; `android:windowOptOutEdgeToEdgeEnforcement` is deprecated and ignored when targeting Android 16 (API 36). Handle insets with `SafeArea` / `WindowInsets` instead.
+- Predictive back (Android 16): enabled by default at targetSdk 36 (`onBackPressed` / `KEYCODE_BACK` are no longer called). `android:enableOnBackInvokedCallback="false"` is only a temporary migration aid; use `PopScope` in Flutter (`OnBackPressedCallback` / `BackHandler` on native Android).
 - 16 KB page size support (apps targeting Android 15+): AGP ≥ 8.5.1, NDK r28+, check App bundle explorer after upload.
 - Main manifest must contain `android.permission.INTERNET` — `flutter create` puts it only in debug/profile, so release builds silently have no network.
 

@@ -1,0 +1,26 @@
+{
+  "args": ["--skip-ios"],
+  "must": [
+    {
+      "title": "Edge-to-edge opt-out (Android 16)",
+      "level": "warn",
+      "detail_contains": "values-v35/styles.xml",
+      "detail_not_contains": "values/styles.xml"
+    },
+    {
+      "title": "Predictive back opt-out",
+      "level": "warn",
+      "detail_contains": "API 36"
+    },
+    {
+      "title": "Predictive back (PopScope)",
+      "level": "warn",
+      "detail_contains": "legacy_screen.dart",
+      "detail_not_contains": "modern_screen.dart"
+    },
+    {
+      "title": "Safe areas (notch, gesture bar)",
+      "level": "pass"
+    }
+  ]
+}

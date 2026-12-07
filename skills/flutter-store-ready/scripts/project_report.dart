@@ -1383,6 +1383,35 @@ void _checkNavigationAndPermissions() {
     );
   }
 
+  // Predictive back (Android 16 / targetSdk 36): WillPopScope is deprecated
+  // and breaks system predictive back gestures; PopScope replaces it.
+  final willPop = <String>[];
+  var usesPopScope = false;
+  for (final MapEntry(key: path, value: parsed) in _parsedLib().entries) {
+    final code = parsed.codeOnly;
+    usesPopScope |= RegExp(r'\bPopScope\s*(?:<[^>]*>)?\s*\(').hasMatch(code);
+    for (final m in RegExp(r'\bWillPopScope\s*\(').allMatches(code)) {
+      if (parsed.isAllowed(m.start)) continue;
+      willPop.add('$path:${parsed.lineOf(m.start)}');
+    }
+  }
+  if (willPop.isNotEmpty) {
+    _add(
+      section,
+      'Predictive back (PopScope)',
+      Level.warn,
+      'Deprecated WillPopScope used at ${_list(willPop)}. WillPopScope breaks Android predictive back gestures (enabled by default when targeting Android 16 / API 36).',
+      'Replace WillPopScope with PopScope (canPop / onPopInvokedWithResult).',
+    );
+  } else if (usesPopScope) {
+    _add(
+      section,
+      'Predictive back (PopScope)',
+      Level.pass,
+      'Uses PopScope (compatible with Android predictive back).',
+    );
+  }
+
   // Permission prompts at launch.
   final request = RegExp(
     r'Permission\.\w+\.request\(|\.requestPermission\(|requestNotificationsPermission\(|requestTrackingAuthorization\(|requestPermissions\(',

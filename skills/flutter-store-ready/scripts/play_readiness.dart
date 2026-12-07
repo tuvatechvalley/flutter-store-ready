@@ -141,8 +141,9 @@ Future<void> main(List<String> args) async {
 
   await _checkSigning(gradle, keyProps);
   _checkIdentity(gradle, manifest, lastVersionCode);
-  _checkSdkLevels(gradle);
+  final targetSdk = _checkSdkLevels(gradle);
   _checkManifest(manifest);
+  _checkEdgeToEdgeAndPredictiveBack(manifest, targetSdk);
   final merged = _mergedManifest();
   _checkPermissions(merged ?? manifest, merged: merged != null);
   _checkPluginsAndKeys(manifest, merged);
@@ -722,7 +723,7 @@ String? _androidStringResource(String key) {
 
 // ---------------------------------------------------------------- SDK level
 
-void _checkSdkLevels(String gradle) {
+int? _checkSdkLevels(String gradle) {
   const area = 'SDK levels';
   final flutterDefaults = _profile.isFlutter
       ? _flutterGradleDefaults()
@@ -792,6 +793,7 @@ void _checkSdkLevels(String gradle) {
       'minSdk $min${min < _policy.recommendedMinSdk ? ' (recommended default is ${_policy.recommendedMinSdk}; older devices need extra testing)' : ''}.',
     );
   }
+  return target;
 }
 
 // ----------------------------------------------------------------- manifest
@@ -885,6 +887,72 @@ void _checkManifest(String manifest) {
         '$name has an intent-filter but no android:exported.',
       );
     }
+  }
+}
+
+String _stripXmlComments(String xml) =>
+    xml.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+
+void _checkEdgeToEdgeAndPredictiveBack(String manifest, int? targetSdk) {
+  const area = 'Manifest & security';
+
+  // Edge-to-edge opt-out in res/values*/styles.xml or themes.xml.
+  // Introduced as a temporary escape hatch for targetSdk 35 (Android 15),
+  // deprecated and ignored when targeting Android 16 (API 36).
+  final resDir = Directory('$_root/${_profile.androidAppDir}/src/main/res');
+  if (resDir.existsSync()) {
+    final optOutFiles = <String>[];
+    final optOutPattern = RegExp(
+      r'<item\b[^>]*name\s*=\s*"(?:android:)?windowOptOutEdgeToEdgeEnforcement"[^>]*>\s*true\s*</item>',
+    );
+    final valueDirs = listTree(resDir).whereType<Directory>().where((d) {
+      final name = d.path.split(RegExp(r'[\\/]')).last;
+      return name == 'values' || name.startsWith('values-');
+    }).toList()..sort((a, b) => a.path.compareTo(b.path));
+    for (final dir in valueDirs) {
+      final xmlFiles =
+          listTree(
+              dir,
+            ).whereType<File>().where((f) => f.path.endsWith('.xml')).toList()
+            ..sort((a, b) => a.path.compareTo(b.path));
+      for (final f in xmlFiles) {
+        final clean = _stripXmlComments(f.readAsStringSync());
+        if (optOutPattern.hasMatch(clean)) {
+          optOutFiles.add(_rel(f.path));
+        }
+      }
+    }
+    if (optOutFiles.isNotEmpty) {
+      final ignored = targetSdk != null && targetSdk >= 36;
+      _add(
+        area,
+        'Edge-to-edge opt-out (Android 16)',
+        Status.warn,
+        ignored
+            ? 'windowOptOutEdgeToEdgeEnforcement is set to true in ${optOutFiles.join(', ')}, but targetSdk is $targetSdk. On Android 16 (API 36), this attribute is deprecated and ignored — edge-to-edge is strictly enforced.'
+            : 'windowOptOutEdgeToEdgeEnforcement is set to true in ${optOutFiles.join(', ')}. It only works as a temporary escape hatch on Android 15 (API 35) and is deprecated and ignored when targeting Android 16 (API 36).',
+        ignored
+            ? 'Remove windowOptOutEdgeToEdgeEnforcement and handle system bar insets (SafeArea / WindowInsets) directly.'
+            : 'Remove windowOptOutEdgeToEdgeEnforcement and handle system bar insets (SafeArea / WindowInsets) before targeting API 36.',
+      );
+    }
+  }
+
+  // Predictive back opt-out in AndroidManifest.xml.
+  final cleanManifest = _stripXmlComments(manifest);
+  if (RegExp(
+    r'android:enableOnBackInvokedCallback\s*=\s*"false"',
+  ).hasMatch(cleanManifest)) {
+    final targeting16 = targetSdk != null && targetSdk >= 36;
+    _add(
+      area,
+      'Predictive back opt-out',
+      Status.warn,
+      targeting16
+          ? 'AndroidManifest.xml sets android:enableOnBackInvokedCallback="false" while targeting API $targetSdk. On Android 16 (API 36), predictive back is enabled by default and this attribute is only a temporary migration aid.'
+          : 'AndroidManifest.xml sets android:enableOnBackInvokedCallback="false". Predictive back is enabled by default when targeting Android 16 (API 36), where this attribute is only a temporary migration aid.',
+      'Migrate legacy back handlers (PopScope in Flutter, OnBackPressedCallback / BackHandler on Android) and remove enableOnBackInvokedCallback="false".',
+    );
   }
 }
 
