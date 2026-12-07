@@ -22,6 +22,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../skills/flutter-store-ready/scripts/dart_scanner.dart' show listTree;
+import '../skills/flutter-store-ready/scripts/sarif_export.dart'
+    show findingsToSarif;
 
 Future<void> main(List<String> args) async {
   final root = File.fromUri(Platform.script).parent.parent.path;
@@ -211,6 +213,17 @@ Future<void> main(List<String> args) async {
     } else {
       failed++;
       print('FAIL  sarif\n      - $problem');
+    }
+  }
+
+  if (args.isEmpty || args.contains('edge-cases')) {
+    checks++;
+    final problem = await _edgeCaseChecks(scripts);
+    if (problem == null) {
+      print('PASS  edge-cases');
+    } else {
+      failed++;
+      print('FAIL  edge-cases\n      - $problem');
     }
   }
 
@@ -520,6 +533,59 @@ Future<String?> _policyStalenessAndDeadline(String scripts) async {
       return 'false positive: Store policy freshness warned on 2026-12-15';
     }
 
+    // 2026-11-27 + 120 days = 2027-03-27 (fresh); +121 days = 2027-03-28 (stale).
+    final day120 = await runFor('2027-03-27');
+    if (day120 == null) return 'project_report.dart failed for 2027-03-27';
+    if (day120.any((i) => i['title'] == 'Store policy freshness')) {
+      return 'false positive: Store policy freshness warned at exactly 120 days (2027-03-27)';
+    }
+    final day121 = await runFor('2027-03-28');
+    if (day121 == null) return 'project_report.dart failed for 2027-03-28';
+    final freshCount121 = day121
+        .where((i) => i['title'] == 'Store policy freshness')
+        .length;
+    if (freshCount121 != 1) {
+      return 'expected exactly 1 Store policy freshness warn at 121 days (2027-03-28), got $freshCount121';
+    }
+
+    // Direct app_store_readiness.dart checks: invalid --today and standalone freshness.
+    final badIosDate = await Process.run(
+      Platform.resolvedExecutable,
+      ['$scripts/app_store_readiness.dart', dir.path, '--today', '2027-02-30'],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    if (badIosDate.exitCode != 2) {
+      return 'expected app_store_readiness.dart exit code 2 for 2027-02-30, got ${badIosDate.exitCode}';
+    }
+    final iosJsonPath = '${dir.path}/ios_standalone.json';
+    final iosStale = await Process.run(
+      Platform.resolvedExecutable,
+      [
+        '$scripts/app_store_readiness.dart',
+        dir.path,
+        '--no-fail',
+        '--today',
+        '2027-03-28',
+        '--json',
+        iosJsonPath,
+        '--report',
+        '${dir.path}/ios_standalone.md',
+      ],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    if (iosStale.exitCode != 0 || !File(iosJsonPath).existsSync()) {
+      return 'standalone app_store_readiness.dart failed on 2027-03-28:\n${iosStale.stderr}';
+    }
+    final iosChecks = (jsonDecode(File(iosJsonPath).readAsStringSync()) as List)
+        .cast<Map<String, Object?>>();
+    if (!iosChecks.any(
+      (c) => c['title'] == 'Store policy freshness' && c['status'] == 'warn',
+    )) {
+      return 'standalone app_store_readiness.dart missing Store policy freshness warn on 2027-03-28';
+    }
+
     final dayBefore = await runFor('2027-04-30');
     if (dayBefore == null) return 'project_report.dart failed for 2027-04-30';
     final depDayBefore = dayBefore
@@ -676,7 +742,10 @@ Future<String?> _sarifExport(String scripts, String root) async {
       final phys = (locs.first['physicalLocation'] as Map?)
           ?.cast<String, Object?>();
       final uri = '${(phys?['artifactLocation'] as Map?)?['uri'] ?? ''}';
-      if (uri.isEmpty || uri.contains('\\') || uri.contains('://')) {
+      if (uri.isEmpty ||
+          uri == '.' ||
+          uri.contains('\\') ||
+          uri.contains('://')) {
         return 'invalid artifactLocation.uri "$uri" for $ruleId';
       }
       final region = (phys?['region'] as Map?)?.cast<String, Object?>();
@@ -706,6 +775,10 @@ Future<String?> _sarifExport(String scripts, String root) async {
     for (final badArgs in [
       ['--sarif'],
       ['--sarif', '--no-fail'],
+      ['--sarif', '   '],
+      ['--sarif', out.path],
+      ['--sarif-path-prefix'],
+      ['--sarif-path-prefix', '--no-fail'],
     ]) {
       final bad = await Process.run(
         Platform.resolvedExecutable,
@@ -725,6 +798,153 @@ Future<String?> _sarifExport(String scripts, String root) async {
       }
     }
 
+    // Unit checks on findingsToSarif() edge cases.
+    final passOnly = findingsToSarif([
+      {
+        'section': 'Security',
+        'title': 'HTTPS only',
+        'level': 'pass',
+        'detail': 'All URLs use https://.',
+        'fix': null,
+      },
+    ]);
+    final passResults =
+        (((passOnly['runs']! as List).first as Map)['results']! as List);
+    if (passResults.isNotEmpty) {
+      return 'expected 0 SARIF results for pass-only input, got ${passResults.length}';
+    }
+
+    final longDetail = 'A' * 1500;
+    final edgeSarif = findingsToSarif(
+      [
+        {
+          'section': 'Store requirements',
+          'title': 'Root file match',
+          'level': 'warn',
+          'detail':
+              'Check pubspec.yaml and AndroidManifest.xml before release.',
+          'fix': 'Update manifest.',
+        },
+        {
+          'section': 'Code health',
+          'title': 'Windows paths',
+          'level': 'warn',
+          'detail': r'Found at lib\main.dart:12 and C:\repo\lib\foo.dart:42.',
+          'fix': null,
+        },
+        {
+          'section': 'Store requirements',
+          'title': 'Reject traversal and domain',
+          'level': 'manual',
+          'detail': 'Ignore ../secret.dart:5 and example.com/a/b.json here.',
+          'fix': null,
+        },
+        {
+          'section': 'Security',
+          'title': 'Same Rule Escalation',
+          'level': 'warn',
+          'detail': 'First seen as warning at lib/a.dart:3.',
+          'fix': 'Fix warning.',
+        },
+        {
+          'section': 'Security',
+          'title': 'Same Rule Escalation',
+          'level': 'fail',
+          'detail': 'Then seen as blocker at lib/b.dart:9.',
+          'fix': 'Fix blocker.',
+        },
+        {
+          'section': 'Security',
+          'title': 'Slug: Collision!',
+          'level': 'warn',
+          'detail': 'Distinct title 1.',
+          'fix': null,
+        },
+        {
+          'section': 'Security',
+          'title': 'Slug - Collision?',
+          'level': 'fail',
+          'detail': 'Distinct title 2.',
+          'fix': null,
+        },
+        {
+          'section': 'Code health',
+          'title': 'Long description',
+          'level': 'warn',
+          'detail': longDetail,
+          'fix': null,
+        },
+      ],
+      projectRoot: r'C:\repo',
+      pathPrefix: 'apps/mobile',
+      defaultUri: 'pubspec.yaml',
+    );
+    final edgeRun = (edgeSarif['runs']! as List).first as Map<String, Object?>;
+    final edgeRules =
+        ((edgeRun['tool']! as Map)['driver']! as Map)['rules']! as List;
+    final edgeResults = (edgeRun['results']! as List)
+        .cast<Map<String, Object?>>();
+
+    final rulesByTitle = <String, Map<String, Object?>>{
+      for (final r in edgeRules.cast<Map<String, Object?>>())
+        '${(r['shortDescription']! as Map)['text']}': r,
+    };
+
+    // Rule escalation: warn -> fail must elevate defaultConfiguration & problem.severity.
+    final escRule = rulesByTitle['Same Rule Escalation']!;
+    if ((escRule['defaultConfiguration']! as Map)['level'] != 'error') {
+      return 'expected Same Rule Escalation defaultConfiguration.level=error';
+    }
+    final escProps = escRule['properties']! as Map<String, Object?>;
+    if (escProps['problem.severity'] != 'error' ||
+        escProps['security-severity'] != '8.0') {
+      return 'expected security escalation properties, got $escProps';
+    }
+
+    // Distinct titles with identical slugs must receive distinct ruleIds.
+    final slug1 = rulesByTitle['Slug: Collision!']!['id'];
+    final slug2 = rulesByTitle['Slug - Collision?']!['id'];
+    if (slug1 == slug2) {
+      return 'expected distinct ruleIds for colliding slugs, both got $slug1';
+    }
+
+    // Manual non-security rule must use recommendation and omit security-severity.
+    final manualRule = rulesByTitle['Reject traversal and domain']!;
+    final manualProps = manualRule['properties']! as Map<String, Object?>;
+    if (manualProps['problem.severity'] != 'recommendation') {
+      return 'expected manual problem.severity=recommendation, got ${manualProps['problem.severity']}';
+    }
+    if (manualProps.containsKey('security-severity')) {
+      return 'non-security manual rule must not set security-severity';
+    }
+
+    // Description truncation <= 1024 chars.
+    final longRule = rulesByTitle['Long description']!;
+    final fullDesc = '${(longRule['fullDescription']! as Map)['text']}';
+    if (fullDesc.length > 1024) {
+      return 'fullDescription exceeded 1024 chars: ${fullDesc.length}';
+    }
+
+    // Check extracted URIs with pathPrefix.
+    List<String> urisFor(String ruleId) => [
+      for (final res in edgeResults.where((r) => r['ruleId'] == ruleId))
+        '${(((res['locations']! as List).first as Map)['physicalLocation']! as Map)['artifactLocation']['uri']}',
+    ];
+    final rootUris = urisFor('${rulesByTitle['Root file match']!['id']}');
+    if (!rootUris.contains('apps/mobile/pubspec.yaml') ||
+        !rootUris.contains('apps/mobile/AndroidManifest.xml')) {
+      return 'expected prefixed root file URIs, got $rootUris';
+    }
+    final winUris = urisFor('${rulesByTitle['Windows paths']!['id']}');
+    if (!winUris.contains('apps/mobile/lib/main.dart') ||
+        !winUris.contains('apps/mobile/lib/foo.dart')) {
+      return 'expected normalized Windows URIs, got $winUris';
+    }
+    final rejUris = urisFor('${manualRule['id']}');
+    if (rejUris.length != 1 || rejUris.first != 'apps/mobile/pubspec.yaml') {
+      return 'expected traversal/domain rejected to fallback URI, got $rejUris';
+    }
+
     final actionFile = File('$root/action.yml');
     if (!actionFile.existsSync()) return 'action.yml is missing at repo root';
     final actionText = actionFile.readAsStringSync();
@@ -733,13 +953,109 @@ Future<String?> _sarifExport(String scripts, String root) async {
       'dart-lang/setup-dart@',
       'project_report.dart',
       'github/codeql-action/upload-sarif@',
+      '--github-output',
+      '--sarif-path-prefix',
     ]) {
       if (!actionText.contains(required)) {
         return 'action.yml missing required token "$required"';
       }
     }
+    if (actionText.contains('node -e')) {
+      return 'action.yml must not depend on node';
+    }
     return null;
   } finally {
+    out.deleteSync(recursive: true);
+  }
+}
+
+/// Synthetic edge-case tests for targetSdk=35, unprefixed edge-to-edge XML
+/// attribute, and WillPopScope allow suppression.
+Future<String?> _edgeCaseChecks(String scripts) async {
+  final dir = Directory.systemTemp.createTempSync('fp_edge_cases');
+  final out = Directory.systemTemp.createTempSync('fp_edge_cases_out');
+  try {
+    File('${dir.path}/pubspec.yaml').writeAsStringSync(
+      'name: edge_case_app\n'
+      'version: 1.0.0+1\n'
+      'environment:\n  sdk: ^3.8.0\n'
+      'dependencies:\n  flutter:\n    sdk: flutter\n',
+    );
+    Directory('${dir.path}/lib').createSync();
+    File('${dir.path}/lib/main.dart').writeAsStringSync(
+      'import "package:flutter/material.dart";\n'
+      'Widget buildApp() {\n'
+      '  // forbidden:allow\n'
+      '  return WillPopScope(onWillPop: () async => true, child: const SizedBox());\n'
+      '}\n',
+    );
+    Directory('${dir.path}/android/app/src/main/res/values-v35')
+        .createSync(recursive: true);
+    File('${dir.path}/android/app/build.gradle.kts').writeAsStringSync(
+      'android {\n'
+      '  defaultConfig {\n'
+      '    applicationId = "com.acme.edgecase"\n'
+      '    minSdk = 24\n'
+      '    targetSdk = 35\n'
+      '    versionCode = 1\n'
+      '    versionName = "1.0.0"\n'
+      '  }\n'
+      '}\n',
+    );
+    File('${dir.path}/android/app/src/main/AndroidManifest.xml')
+        .writeAsStringSync(
+          '<manifest package="com.acme.edgecase">\n'
+          '  <application android:label="EdgeCase"/>\n'
+          '</manifest>\n',
+        );
+    File('${dir.path}/android/app/src/main/res/values-v35/styles.xml')
+        .writeAsStringSync(
+          '<resources>\n'
+          '  <style name="NormalTheme">\n'
+          '    <item name="windowOptOutEdgeToEdgeEnforcement">true</item>\n'
+          '  </style>\n'
+          '</resources>\n',
+        );
+
+    final r = await Process.run(
+      Platform.resolvedExecutable,
+      [
+        '$scripts/project_report.dart',
+        dir.path,
+        '--skip-gates',
+        '--skip-ios',
+        '--no-fail',
+        '--out',
+        out.path,
+      ],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    final findings = File('${out.path}/findings.json');
+    if (r.exitCode != 0 || !findings.existsSync()) {
+      return 'project_report.dart failed on edge-cases:\n${r.stderr}';
+    }
+    final items =
+        ((jsonDecode(findings.readAsStringSync()) as Map)['items'] as List)
+            .cast<Map<String, Object?>>();
+
+    final optOut = items
+        .where((i) => i['title'] == 'Edge-to-edge opt-out (Android 16)')
+        .firstOrNull;
+    if (optOut == null || optOut['level'] != 'warn') {
+      return 'expected Edge-to-edge opt-out warn for targetSdk=35 unprefixed attr, got ${optOut?['level']}';
+    }
+    if (!'${optOut['detail']}'.contains('Android 15 (API 35)')) {
+      return 'expected targetSdk 35 branch message, got: ${optOut['detail']}';
+    }
+    if (items.any(
+      (i) => i['title'] == 'Predictive back (PopScope)' && i['level'] == 'warn',
+    )) {
+      return 'false positive: WillPopScope with // forbidden:allow was not suppressed';
+    }
+    return null;
+  } finally {
+    dir.deleteSync(recursive: true);
     out.deleteSync(recursive: true);
   }
 }

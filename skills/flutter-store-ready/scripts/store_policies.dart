@@ -141,13 +141,18 @@ final class StorePolicies {
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
+  bool get hasValidCheckedDate => parseIsoDate(checkedDate) != null;
+
   int? ageInDays(DateTime today) {
     final checked = parseIsoDate(checkedDate);
     if (checked == null) return null;
     return today.difference(checked).inDays;
   }
 
-  bool isStale(DateTime today) => (ageInDays(today) ?? 0) > staleAfterDays;
+  bool isStale(DateTime today) {
+    final age = ageInDays(today);
+    return age == null || age > staleAfterDays;
+  }
 
   static const fallback = StorePolicies(
     checkedDate: '2026-11-27',

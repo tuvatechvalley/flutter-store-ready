@@ -143,8 +143,8 @@ Future<void> main(List<String> args) async {
   _checkIdentity(gradle, manifest, lastVersionCode);
   final targetSdk = _checkSdkLevels(gradle);
   _checkManifest(manifest);
-  _checkEdgeToEdgeAndPredictiveBack(manifest, targetSdk);
   final merged = _mergedManifest();
+  _checkEdgeToEdgeAndPredictiveBack(merged ?? manifest, targetSdk);
   _checkPermissions(merged ?? manifest, merged: merged != null);
   _checkPluginsAndKeys(manifest, merged);
   _check16Kb(gradle);

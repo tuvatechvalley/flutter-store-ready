@@ -51,6 +51,7 @@ void _add(String area, String title, Status s, String detail, [String? fix]) =>
 
 late final String _root;
 late final ProjectProfile _profile;
+late final StorePolicies _allPolicies;
 late final AppStorePolicies _policy;
 late final DateTime _today;
 
@@ -97,7 +98,8 @@ Future<void> main(List<String> args) async {
   }
   _today = StorePolicies.resolveToday(todayArg);
   _ci = args.contains('--ci');
-  _policy = StorePolicies.load().appStore;
+  _allPolicies = StorePolicies.load();
+  _policy = _allPolicies.appStore;
   _profile = ProjectProfile.detect(_root);
 
   final reportPath = opt('--report') ?? 'build/reports/app_store_readiness.md';
@@ -116,6 +118,7 @@ Future<void> main(List<String> args) async {
       (_profile.infoPlistPath == null || _profile.pbxprojPath == null)) {
     final ipad = _profile.expoIos?['supportsTablet'] == true;
     _checkExpoIos(lastBuild, ipad: ipad);
+    _checkPolicyFreshness();
     _checkSecretsInRepo();
     _manualChecks(ipad: ipad);
     _finish(reportPath, jsonPath, noFail);
@@ -167,10 +170,26 @@ Future<void> main(List<String> args) async {
   _checkCapabilities(plist, entitlements);
   _checkNativeKeys();
   _checkBundle(opt('--ipa'));
+  _checkPolicyFreshness();
   _checkSecretsInRepo();
   _manualChecks(ipad: ipad);
 
   _finish(reportPath, jsonPath, noFail);
+}
+
+void _checkPolicyFreshness() {
+  if (!_allPolicies.isStale(_today)) return;
+  final age = _allPolicies.ageInDays(_today);
+  final detail = age == null
+      ? 'Invalid checkedDate "${_allPolicies.checkedDate}" in store_policies.json: cannot verify whether App Store deadlines are still current.'
+      : 'Store policy dates in store_policies.json were last verified on ${_allPolicies.checkedDate} ($age days ago; older than ${StorePolicies.staleAfterDays} days). Annual App Store SDK deadlines may have changed.';
+  _add(
+    'Policy',
+    'Store policy freshness',
+    Status.warn,
+    detail,
+    'Update the flutter-store-ready skill or refresh scripts/store_policies.json against developer.apple.com/news/upcoming-requirements.',
+  );
 }
 
 // ------------------------------------------------------------ Expo managed
@@ -698,7 +717,7 @@ void _checkBuildSettings(String plist, String pbx, bool ipad) {
       !ok ? Status.fail : (futureProof ? Status.pass : Status.warn),
       !ok
           ? (deadlinePassed
-                ? 'iOS $lowest: since ${_policy.nextDeadline} (${_policy.nextDeadlineDate}), App Store Connect requires iOS $nextDep or later (${_policy.nextRequirement}).'
+                ? 'iOS $lowest: after ${_policy.nextDeadline} (enforced from ${_policy.nextDeadlineDate}), App Store Connect requires iOS $nextDep or later (${_policy.nextRequirement}).'
                 : 'iOS $lowest: App Store Connect only accepts apps targeting iOS $minDep or later.')
           : futureProof
           ? 'iOS $lowest.'

@@ -4,9 +4,10 @@
 // missing".
 //
 //   dart run <skill>/scripts/project_report.dart [project_dir]
-//        [--out <dir>] [--sarif <path>] [--skip-gates] [--gates-passed]
-//        [--skip-play] [--skip-ios] [--no-fail] [--last-version-code <n>]
-//        [--last-build-number <n>] [--today YYYY-MM-DD]
+//        [--out <dir>] [--sarif <path>] [--sarif-path-prefix <rel>]
+//        [--skip-gates] [--gates-passed] [--skip-play] [--skip-ios]
+//        [--no-fail] [--last-version-code <n>] [--last-build-number <n>]
+//        [--today YYYY-MM-DD]
 //        [--ci]   signing material and config/prod.json cannot exist on CI:
 //                 their absence is a warning instead of a blocker
 //
@@ -96,6 +97,7 @@ Future<void> main(List<String> args) async {
   final valueFlags = {
     '--out',
     '--sarif',
+    '--sarif-path-prefix',
     '--last-version-code',
     '--last-build-number',
     '--today',
@@ -123,8 +125,25 @@ Future<void> main(List<String> args) async {
   final hasSarifFlag = args.contains('--sarif');
   final sarifArg = opt('--sarif');
   if (hasSarifFlag &&
-      (sarifArg == null || sarifArg.isEmpty || sarifArg.startsWith('--'))) {
-    stderr.writeln('Invalid --sarif path: expected a file path.');
+      (sarifArg == null ||
+          sarifArg.trim().isEmpty ||
+          sarifArg.startsWith('--') ||
+          Directory(sarifArg).existsSync())) {
+    stderr.writeln(
+      'Invalid --sarif path "${sarifArg ?? ''}": expected a non-empty file path (not a directory).',
+    );
+    exitCode = 2;
+    return;
+  }
+  final hasSarifPrefixFlag = args.contains('--sarif-path-prefix');
+  final sarifPrefixArg = opt('--sarif-path-prefix');
+  if (hasSarifPrefixFlag &&
+      (sarifPrefixArg == null ||
+          sarifPrefixArg.trim().isEmpty ||
+          sarifPrefixArg.startsWith('--'))) {
+    stderr.writeln(
+      'Invalid --sarif-path-prefix value "${sarifPrefixArg ?? ''}": expected a relative path prefix.',
+    );
     exitCode = 2;
     return;
   }
@@ -197,7 +216,12 @@ Future<void> main(List<String> args) async {
     );
   }
 
-  _write(outDir, args.contains('--no-fail'), sarifPath: sarifArg);
+  _write(
+    outDir,
+    args.contains('--no-fail'),
+    sarifPath: sarifArg,
+    sarifPathPrefix: sarifPrefixArg,
+  );
 }
 
 // --------------------------------------------------------------------- gates
@@ -1977,6 +2001,7 @@ Future<void> _runPlayAudit(String outDir, String? lastVersionCode) async {
       .cast<Map<String, Object?>>();
   for (final c in list) {
     if (!_hasAccounts && c['title'] == 'Account deletion') continue;
+    if (c['title'] == 'Store policy freshness') continue;
     _add(
       'Google Play · ${c['area']}',
       c['title']! as String,
@@ -1989,12 +2014,15 @@ Future<void> _runPlayAudit(String outDir, String? lastVersionCode) async {
 
 void _checkPolicyFreshness(DateTime today) {
   if (!_policies.isStale(today)) return;
-  final age = _policies.ageInDays(today)!;
+  final age = _policies.ageInDays(today);
+  final detail = age == null
+      ? 'Invalid checkedDate "${_policies.checkedDate}" in store_policies.json: cannot verify whether store deadlines are still current.'
+      : 'Store policy dates in store_policies.json were last verified on ${_policies.checkedDate} ($age days ago; older than ${StorePolicies.staleAfterDays} days). Annual Google Play and App Store SDK deadlines may have changed.';
   _add(
     _sStore,
     'Store policy freshness',
     Level.warn,
-    'Store policy dates in store_policies.json were last verified on ${_policies.checkedDate} ($age days ago; older than ${StorePolicies.staleAfterDays} days). Annual Google Play and App Store SDK deadlines may have changed.',
+    detail,
     'Update the flutter-store-ready skill or refresh scripts/store_policies.json against developer.apple.com/news/upcoming-requirements and developer.android.com/google/play/requirements/target-sdk.',
   );
 }
@@ -2044,6 +2072,7 @@ Future<void> _runAppStoreAudit(
       .cast<Map<String, Object?>>();
   for (final c in list) {
     if (!_hasAccounts && c['title'] == 'Account deletion') continue;
+    if (c['title'] == 'Store policy freshness') continue;
     _add(
       '$section · ${c['area']}',
       c['title']! as String,
@@ -2056,7 +2085,12 @@ Future<void> _runAppStoreAudit(
 
 // --------------------------------------------------------------------- report
 
-void _write(String outDir, bool noFail, {String? sarifPath}) {
+void _write(
+  String outDir,
+  bool noFail, {
+  String? sarifPath,
+  String? sarifPathPrefix,
+}) {
   int count(Level l) => _items.where((i) => i.level == l).length;
   final fails = count(Level.fail);
   final warns = count(Level.warn);
@@ -2161,7 +2195,12 @@ void _write(String outDir, bool noFail, {String? sarifPath}) {
   );
   File? sarifFile;
   if (sarifPath != null) {
-    sarifFile = writeSarifReport(serializedItems, sarifPath);
+    sarifFile = writeSarifReport(
+      serializedItems,
+      sarifPath,
+      projectRoot: _root,
+      pathPrefix: sarifPathPrefix,
+    );
   }
 
   print('\n$verdict');

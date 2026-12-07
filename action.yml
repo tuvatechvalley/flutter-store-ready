@@ -101,6 +101,7 @@ runs:
         FSR_OUT_DIR: ${{ inputs.out-dir }}
         FSR_SARIF: ${{ inputs.sarif }}
         FSR_SARIF_FILE: ${{ inputs.sarif-file }}
+        FSR_FAIL_ON: ${{ inputs.fail-on }}
         FSR_SKIP_GATES: ${{ inputs.skip-gates }}
         FSR_SKIP_PLAY: ${{ inputs.skip-play }}
         FSR_SKIP_IOS: ${{ inputs.skip-ios }}
@@ -111,6 +112,28 @@ runs:
         FSR_ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
+
+        case "$FSR_FAIL_ON" in
+          blocking|warning|none) ;;
+          *)
+            echo "::error::Invalid fail-on value '$FSR_FAIL_ON'. Expected 'blocking', 'warning', or 'none'."
+            exit 2
+            ;;
+        esac
+
+        if [ -z "${FSR_OUT_DIR// }" ]; then
+          echo "::error::Input 'out-dir' must not be empty."
+          exit 2
+        fi
+
+        for val in "$FSR_PROJECT_PATH" "$FSR_OUT_DIR" "$FSR_SARIF_FILE"; do
+          case "$val" in
+            *$'\n'*|*$'\r'*)
+              echo "::error::Path inputs must not contain newline characters."
+              exit 2
+              ;;
+          esac
+        done
 
         ARGS=("$FSR_PROJECT_PATH" "--out" "$FSR_OUT_DIR" "--no-fail")
         if [ "$FSR_SKIP_GATES" = "true" ]; then
@@ -143,6 +166,17 @@ runs:
             SARIF_FILE="$FSR_OUT_DIR/results.sarif"
           fi
           ARGS+=("--sarif" "$SARIF_FILE")
+
+          NORM_PREFIX="${FSR_PROJECT_PATH//\\//}"
+          while [[ "$NORM_PREFIX" == ./* ]]; do
+            NORM_PREFIX="${NORM_PREFIX#./}"
+          done
+          while [[ "$NORM_PREFIX" == */ ]]; do
+            NORM_PREFIX="${NORM_PREFIX%/}"
+          done
+          if [ -n "$NORM_PREFIX" ] && [ "$NORM_PREFIX" != "." ] && [[ "$NORM_PREFIX" != /* ]] && [[ "$NORM_PREFIX" != *..* ]]; then
+            ARGS+=("--sarif-path-prefix" "$NORM_PREFIX")
+          fi
         fi
 
         dart run "$FSR_ACTION_PATH/skills/flutter-store-ready/scripts/project_report.dart" "${ARGS[@]}"
@@ -150,20 +184,8 @@ runs:
         FINDINGS_FILE="$FSR_OUT_DIR/findings.json"
         REPORT_FILE="$FSR_OUT_DIR/PROJECT_REPORT.md"
 
-        VERDICT=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.verdict);' "$FINDINGS_FILE")
-        BLOCKING=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.counts.fail ?? 0);' "$FINDINGS_FILE")
-        WARNINGS=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.counts.warn ?? 0);' "$FINDINGS_FILE")
-        MANUAL=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(d.counts.manual ?? 0);' "$FINDINGS_FILE")
-
-        {
-          echo "verdict=$VERDICT"
-          echo "blocking-count=$BLOCKING"
-          echo "warning-count=$WARNINGS"
-          echo "manual-count=$MANUAL"
-          echo "sarif-file=$SARIF_FILE"
-          echo "report-file=$REPORT_FILE"
-          echo "findings-file=$FINDINGS_FILE"
-        } >> "$GITHUB_OUTPUT"
+        dart run "$FSR_ACTION_PATH/skills/flutter-store-ready/scripts/sarif_export.dart" \
+          --github-output "$FINDINGS_FILE" "$SARIF_FILE" "$REPORT_FILE" "$GITHUB_OUTPUT"
 
     - name: Upload SARIF to GitHub Code Scanning
       if: inputs.sarif == 'true' && inputs.upload-sarif == 'true'
